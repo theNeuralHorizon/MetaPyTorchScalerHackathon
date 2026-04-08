@@ -67,6 +67,8 @@ API_KEY: str = os.getenv("HF_TOKEN") or os.getenv("OPENAI_API_KEY") or os.getenv
 IMAGE_NAME: str | None = os.getenv("IMAGE_NAME")
 
 TASK_IDS = ["easy_db_timeout", "medium_config_drift", "hard_phantom_deploy"]
+BENCHMARK = "incident_env"
+SUCCESS_THRESHOLD = 0.1
 
 # ---------------------------------------------------------------------------
 # System prompt for the SRE agent
@@ -144,10 +146,37 @@ def _create_llm_client():
 
 
 # ---------------------------------------------------------------------------
-# Server interaction (direct Python import for local runs)
+# Structured stdout logging ([START]/[STEP]/[END])
 # ---------------------------------------------------------------------------
 
-def _run_local(task_id: str) -> float:
+def log_start(task: str, env: str, model: str) -> None:
+    print(f"[START] task={task} env={env} model={model}", flush=True)
+
+
+def log_step(step: int, action: str, reward: float, done: bool, error: str | None) -> None:
+    done_val = str(done).lower()
+    error_val = error if error else "null"
+    # Sanitize action for single-line output
+    action_clean = action.replace("\n", " ").encode("ascii", "replace").decode()
+    print(
+        f"[STEP] step={step} action={action_clean} reward={reward:.2f} done={done_val} error={error_val}",
+        flush=True,
+    )
+
+
+def log_end(success: bool, steps: int, score: float, rewards: list[float]) -> None:
+    rewards_str = ",".join(f"{r:.2f}" for r in rewards)
+    print(
+        f"[END] success={str(success).lower()} steps={steps} score={score:.2f} rewards={rewards_str}",
+        flush=True,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Run a single task
+# ---------------------------------------------------------------------------
+
+def _run_task(task_id: str) -> float:
     """Run a single task against the local environment via direct Python calls."""
     from incident_env.server.environment import IncidentEnvironment
     from incident_env.models import IncidentAction
@@ -162,46 +191,68 @@ def _run_local(task_id: str) -> float:
         {"role": "user", "content": f"INCIDENT REPORT:\n{obs.result}\n\nBegin your investigation."},
     ]
 
-    for step in range(obs.max_steps):
-        try:
-            command = chat(messages)
-        except Exception as exc:
-            print(f"  [step {step+1}] LLM error: {exc}", file=sys.stderr)
-            command = 'get_alerts()'
+    rewards: list[float] = []
+    steps_taken = 0
+    score = 0.0
+    success = False
 
-        command = _clean_command(command)
+    log_start(task=task_id, env=BENCHMARK, model=MODEL_NAME)
 
-        print(f"  [step {step+1}] {command.encode('ascii', 'replace').decode()}")
+    try:
+        for step in range(1, obs.max_steps + 1):
+            try:
+                command = chat(messages)
+            except Exception as exc:
+                print(f"[DEBUG] LLM error at step {step}: {exc}", flush=True)
+                command = "get_alerts()"
 
-        action = IncidentAction(command=command)
-        obs = env.step(action)
+            command = _clean_command(command)
 
-        messages.append({"role": "assistant", "content": command})
-        # Urgency nudge when running low on steps
-        urgency = ""
-        remaining = obs.max_steps - obs.step_number
-        if remaining <= 3:
-            urgency = "\n\nURGENT: You have only {remaining} steps left! You MUST call diagnose() NOW with your best assessment.".format(remaining=remaining)
-        elif remaining <= 6:
-            urgency = "\n\nWARNING: Only {remaining} steps remaining. Start formulating your diagnosis soon.".format(remaining=remaining)
+            action = IncidentAction(command=command)
+            obs = env.step(action)
 
-        messages.append({
-            "role": "user",
-            "content": (
-                f"Result (step {obs.step_number}/{obs.max_steps}):\n"
-                f"{obs.result}\n\n"
-                f"Investigation progress: {obs.investigation_progress:.0%}\n"
-                f"Services investigated: {', '.join(obs.services_investigated) or 'none'}"
-                f"{urgency}"
-            ),
-        })
+            reward = float(obs.reward) if obs.reward else 0.0
+            done = bool(obs.done)
+            error = obs.last_command_status if "error" in obs.last_command_status else None
 
-        if obs.done:
-            print(f"  => Episode done. Reward: {obs.reward}")
-            return float(obs.reward)
+            rewards.append(reward)
+            steps_taken = step
 
-    print(f"  => Max steps reached without diagnosis.")
-    return float(obs.reward)
+            log_step(step=step, action=command, reward=reward, done=done, error=error)
+
+            messages.append({"role": "assistant", "content": command})
+
+            # Urgency nudge when running low on steps
+            urgency = ""
+            remaining = obs.max_steps - obs.step_number
+            if remaining <= 3:
+                urgency = f"\n\nURGENT: You have only {remaining} steps left! You MUST call diagnose() NOW with your best assessment."
+            elif remaining <= 6:
+                urgency = f"\n\nWARNING: Only {remaining} steps remaining. Start formulating your diagnosis soon."
+
+            messages.append({
+                "role": "user",
+                "content": (
+                    f"Result (step {obs.step_number}/{obs.max_steps}):\n"
+                    f"{obs.result}\n\n"
+                    f"Investigation progress: {obs.investigation_progress:.0%}\n"
+                    f"Services investigated: {', '.join(obs.services_investigated) or 'none'}"
+                    f"{urgency}"
+                ),
+            })
+
+            if done:
+                break
+
+        # Score is the final reward (diagnosis score) or last reward
+        score = rewards[-1] if rewards else 0.0
+        score = min(max(score, 0.0), 1.0)
+        success = score >= SUCCESS_THRESHOLD
+
+    finally:
+        log_end(success=success, steps=steps_taken, score=score, rewards=rewards)
+
+    return score
 
 
 # ---------------------------------------------------------------------------
@@ -212,31 +263,19 @@ def main() -> None:
     # Allow running specific tasks: python -m incident_env.inference hard_phantom_deploy
     tasks = sys.argv[1:] if len(sys.argv) > 1 else TASK_IDS
 
-    mode = "OpenAI-compatible" if API_BASE_URL else "HF Inference API"
-    print("=" * 60)
-    print("IncidentEnv Baseline Inference")
-    print(f"  Mode:         {mode}")
-    if API_BASE_URL:
-        print(f"  API_BASE_URL: {API_BASE_URL}")
-    print(f"  MODEL_NAME:   {MODEL_NAME}")
-    print(f"  API_KEY:        {'***' + API_KEY[-4:] if API_KEY else '(not set)'}")
-    print(f"  Tasks:        {', '.join(tasks)}")
-    print("=" * 60)
-
     scores: dict[str, float] = {}
     for task_id in tasks:
-        print(f"\n--- Task: {task_id} ---")
-        score = _run_local(task_id)
+        score = _run_task(task_id)
         scores[task_id] = score
-        print(f"Score: {score:.4f}")
 
-    print("\n" + "=" * 60)
-    print("FINAL SCORES:")
+    # Summary (non-structured, for human readability)
+    print("\n" + "=" * 60, flush=True)
+    print("FINAL SCORES:", flush=True)
     for tid, sc in scores.items():
-        print(f"  {tid}: {sc:.4f}")
+        print(f"  {tid}: {sc:.4f}", flush=True)
     avg = sum(scores.values()) / len(scores) if scores else 0
-    print(f"  AVERAGE: {avg:.4f}")
-    print("=" * 60)
+    print(f"  AVERAGE: {avg:.4f}", flush=True)
+    print("=" * 60, flush=True)
 
 
 if __name__ == "__main__":
