@@ -219,8 +219,8 @@ async def _run_docker_task(task_id: str) -> float:
             if done:
                 break
 
-        score = rewards[-1] if rewards else 0.0
-        score = min(max(score, 0.0), 1.0)
+        score = rewards[-1] if rewards else 0.01
+        score = min(max(score, 0.01), 0.99)
         success = score >= SUCCESS_THRESHOLD
 
     finally:
@@ -299,8 +299,8 @@ def _run_local_task(task_id: str) -> float:
             if done:
                 break
 
-        score = rewards[-1] if rewards else 0.0
-        score = min(max(score, 0.0), 1.0)
+        score = rewards[-1] if rewards else 0.01
+        score = min(max(score, 0.01), 0.99)
         success = score >= SUCCESS_THRESHOLD
 
     finally:

@@ -36,4 +36,6 @@ def grade_diagnosis(diagnosis: dict[str, Any], task: Task) -> float:
     for item in task.grading_rubric:
         if item.check(diagnosis):
             score += item.weight
-    return round(min(1.0, max(0.0, score)), 4)
+    # Clamp to strict (0, 1) — validator rejects exactly 0.0 and 1.0
+    score = round(min(0.99, max(0.01, score)), 4)
+    return score
