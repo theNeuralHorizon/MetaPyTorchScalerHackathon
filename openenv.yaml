@@ -1,0 +1,10 @@
+spec_version: 1
+name: incident_env
+version: "1.0.0"
+description: "Production Incident Root Cause Analysis - SRE debugging environment where AI agents investigate production outages across distributed microservice architectures"
+action: IncidentAction
+observation: IncidentObservation
+type: space
+runtime: fastapi
+app: server.app:app
+port: 8000
