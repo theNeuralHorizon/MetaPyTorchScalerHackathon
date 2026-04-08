@@ -3,16 +3,13 @@
 Baseline LLM inference script for IncidentEnv.
 
 Reads environment variables:
-    OPENAI_API_KEY – API key / bearer token (primary, per hackathon spec)
-    HF_TOKEN       – alias for OPENAI_API_KEY (backwards compat)
-    API_BASE_URL   – base URL for an OpenAI-compatible API (optional)
-    MODEL_NAME     – model identifier (e.g. "meta-llama/Llama-3.1-70B-Instruct")
+    API_BASE_URL   – The API endpoint for the LLM
+    MODEL_NAME     – The model identifier to use for inference
+    HF_TOKEN       – Your Hugging Face / API key (primary)
+    OPENAI_API_KEY – Alias for HF_TOKEN
+    IMAGE_NAME     – Docker image name (for from_docker_image mode)
 
-Supports two modes:
-  1. HF Inference API (default) – uses huggingface_hub InferenceClient
-  2. OpenAI-compatible API      – set API_BASE_URL to use an OpenAI-compatible endpoint
-
-Runs all three tasks sequentially, prints per-task scores.
+Runs all three tasks sequentially, emits structured [START]/[STEP]/[END] logs.
 """
 from __future__ import annotations
 
@@ -23,11 +20,10 @@ import sys
 # Environment config
 # ---------------------------------------------------------------------------
 
-API_BASE_URL: str = os.environ.get("API_BASE_URL", "")
-MODEL_NAME: str = os.environ.get("MODEL_NAME", "meta-llama/Llama-3.1-70B-Instruct")
-# OPENAI_API_KEY is the primary variable per hackathon requirements;
-# HF_TOKEN is kept as a fallback for backwards compatibility.
-OPENAI_API_KEY: str = os.environ.get("OPENAI_API_KEY", "") or os.environ.get("HF_TOKEN", "")
+API_BASE_URL: str = os.getenv("API_BASE_URL", "https://router.huggingface.co/v1")
+MODEL_NAME: str = os.getenv("MODEL_NAME", "meta-llama/Llama-3.1-70B-Instruct")
+API_KEY: str = os.getenv("HF_TOKEN") or os.getenv("OPENAI_API_KEY") or os.getenv("API_KEY") or ""
+IMAGE_NAME: str | None = os.getenv("IMAGE_NAME")
 
 TASK_IDS = ["easy_db_timeout", "medium_config_drift", "hard_phantom_deploy"]
 
@@ -78,7 +74,7 @@ def _create_llm_client():
     if API_BASE_URL:
         # OpenAI-compatible endpoint (e.g. Groq, Together, local vLLM)
         from openai import OpenAI
-        client = OpenAI(base_url=API_BASE_URL, api_key=OPENAI_API_KEY)
+        client = OpenAI(base_url=API_BASE_URL, api_key=API_KEY)
 
         def chat(messages: list[dict]) -> str:
             response = client.chat.completions.create(
@@ -93,7 +89,7 @@ def _create_llm_client():
     else:
         # HF Inference API (default)
         from huggingface_hub import InferenceClient
-        client = InferenceClient(model=MODEL_NAME, token=OPENAI_API_KEY)
+        client = InferenceClient(model=MODEL_NAME, token=API_KEY)
 
         def chat(messages: list[dict]) -> str:
             response = client.chat_completion(
@@ -191,7 +187,7 @@ def main() -> None:
     if API_BASE_URL:
         print(f"  API_BASE_URL: {API_BASE_URL}")
     print(f"  MODEL_NAME:   {MODEL_NAME}")
-    print(f"  OPENAI_API_KEY: {'***' + OPENAI_API_KEY[-4:] if OPENAI_API_KEY else '(not set)'}")
+    print(f"  API_KEY:        {'***' + API_KEY[-4:] if API_KEY else '(not set)'}")
     print(f"  Tasks:        {', '.join(tasks)}")
     print("=" * 60)
 
