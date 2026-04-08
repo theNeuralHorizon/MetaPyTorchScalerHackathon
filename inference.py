@@ -21,7 +21,7 @@ import sys
 # Command extraction regex: matches the first valid command(...) in a string
 # ---------------------------------------------------------------------------
 
-_CMD_EXTRACT_RE = re.compile(r'(\w+\([^)]*\))')
+_CMD_EXTRACT_RE = re.compile(r'(\w+\(.*\))')
 _THINK_RE = re.compile(r'<think>.*?</think>', re.DOTALL)
 
 
