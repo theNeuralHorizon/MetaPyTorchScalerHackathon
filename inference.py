@@ -14,7 +14,48 @@ Runs all three tasks sequentially, emits structured [START]/[STEP]/[END] logs.
 from __future__ import annotations
 
 import os
+import re
 import sys
+
+# ---------------------------------------------------------------------------
+# Command extraction regex: matches the first valid command(...) in a string
+# ---------------------------------------------------------------------------
+
+_CMD_EXTRACT_RE = re.compile(r'(\w+\([^)]*\))')
+_THINK_RE = re.compile(r'<think>.*?</think>', re.DOTALL)
+
+
+def _clean_command(raw: str) -> str:
+    """Extract a single clean command from potentially messy LLM output."""
+    text = raw.strip()
+
+    # Strip <think>...</think> blocks (Qwen3-style reasoning tokens)
+    text = _THINK_RE.sub("", text).strip()
+
+    # Strip markdown code fences
+    if text.startswith("```"):
+        text = text.strip("`").strip()
+        if text.startswith("python"):
+            text = text[6:].strip()
+
+    # Take only the first non-empty line
+    for line in text.split("\n"):
+        line = line.strip()
+        if line:
+            text = line
+            break
+    else:
+        return "get_alerts()"
+
+    # If line contains a valid command(), extract it
+    # (handles concatenated commands like "get_alerts()list_services()")
+    m = _CMD_EXTRACT_RE.search(text)
+    if m:
+        return m.group(1)
+
+    # Fallback: return the cleaned text as-is
+    return text if text else "get_alerts()"
+
 
 # ---------------------------------------------------------------------------
 # Environment config
@@ -128,16 +169,7 @@ def _run_local(task_id: str) -> float:
             print(f"  [step {step+1}] LLM error: {exc}", file=sys.stderr)
             command = 'get_alerts()'
 
-        # Clean up LLM output: remove markdown fences, take only first command
-        if command.startswith("```"):
-            command = command.strip("`").strip()
-            if command.startswith("python"):
-                command = command[6:].strip()
-
-        # If LLM outputs multiple commands, take only the first one
-        lines = [ln.strip() for ln in command.split("\n") if ln.strip()]
-        if lines:
-            command = lines[0]
+        command = _clean_command(command)
 
         print(f"  [step {step+1}] {command.encode('ascii', 'replace').decode()}")
 
