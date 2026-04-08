@@ -106,14 +106,17 @@ uvicorn incident_env.server.app:app --reload --port 8000
 # Run baseline inference (requires LLM API)
 # Option A: OpenAI-compatible API (Groq, Together, vLLM, etc.)
 API_BASE_URL=https://api.groq.com/openai/v1 \
-MODEL_NAME=llama-3.3-70b-versatile \
-OPENAI_API_KEY=your_api_key \
+MODEL_NAME=moonshotai/kimi-k2-instruct \
+HF_TOKEN=your_api_key \
 python -m incident_env.inference
 
 # Option B: HF Inference API (no API_BASE_URL needed)
 MODEL_NAME=meta-llama/Llama-3.1-70B-Instruct \
-OPENAI_API_KEY=hf_your_token \
+HF_TOKEN=hf_your_token \
 python -m incident_env.inference
+
+# Run a single task
+python -m incident_env.inference easy_db_timeout
 ```
 
 ### Docker
@@ -133,27 +136,38 @@ openenv push incident_env
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `OPENAI_API_KEY` | API key / bearer token (required) | (empty) |
-| `API_BASE_URL` | OpenAI-compatible API base URL (optional) | HF Inference API |
-| `MODEL_NAME` | Model identifier | `meta-llama/Llama-3.1-70B-Instruct` |
+| `HF_TOKEN` | Your Hugging Face / API key (primary) | (empty) |
+| `API_BASE_URL` | The API endpoint for the LLM | `https://router.huggingface.co/v1` |
+| `MODEL_NAME` | The model identifier to use for inference | `meta-llama/Llama-3.1-70B-Instruct` |
+| `IMAGE_NAME` | Docker image name (for container mode) | (optional) |
 
-Note: `HF_TOKEN` is also accepted as a fallback for `OPENAI_API_KEY`.
+Note: `OPENAI_API_KEY` and `API_KEY` are also accepted as fallbacks for `HF_TOKEN`.
 
 ## Baseline Performance Scores
 
-Tested via Groq (temperature=0.1):
+Tested via Groq with structured `[START]/[STEP]/[END]` logging (temperature=0.1):
 
-| Task | Difficulty | Kimi K2 | Llama 3.3 70B | Max Steps |
-|------|-----------|---------|--------------|-----------|
-| `easy_db_timeout` | Easy | **0.95** (13 steps) | 1.00 (15 steps) | 20 |
-| `medium_config_drift` | Medium | **0.95** (18 steps) | 0.50 (25 steps) | 35 |
-| `hard_phantom_deploy` | Hard | **0.75** (9 steps) | 0.00 (11 steps) | 50 |
+| Task | Difficulty | Kimi K2 (1T) | Llama 3.3 70B | Max Steps |
+|------|-----------|-------------|--------------|-----------|
+| `easy_db_timeout` | Easy | **1.00** (13 steps) | 1.00 (15 steps) | 20 |
+| `medium_config_drift` | Medium | **0.85** (18 steps) | 0.50 (25 steps) | 35 |
+| `hard_phantom_deploy` | Hard | **0.80** (10 steps) | 0.00 (11 steps) | 50 |
 | **Average** | | **0.88** | 0.50 | |
 
 The scores demonstrate clear difficulty progression and model differentiation:
-- **Easy**: Both models solve it well — straightforward log -> config -> diagnosis
-- **Medium**: Kimi K2 traces the full 4-hop causal chain (replica lag -> cache storm -> redis CPU -> auth slow -> 504s); Llama 3.3 finds only the root cause but misses the cascade
+- **Easy**: Both models solve it — straightforward log -> config -> diagnosis
+- **Medium**: Kimi K2 traces the full 4-hop causal chain (replica lag -> cache invalidation storm -> redis CPU -> auth slow -> 504s); Llama 3.3 finds the root cause but misses the cascade
 - **Hard**: Kimi K2 identifies the failed rollback on node-2, version mismatch, and proposes schema-aware health checks; Llama 3.3 diagnoses too quickly with only a surface-level symptom
+
+Example structured output:
+```
+[START] task=easy_db_timeout env=incident_env model=moonshotai/kimi-k2-instruct
+[STEP] step=1 action=get_alerts() reward=0.00 done=false error=null
+[STEP] step=2 action=list_services() reward=0.00 done=false error=null
+...
+[STEP] step=13 action=diagnose("user-service config port 5433...") reward=1.00 done=true error=null
+[END] success=true steps=13 score=1.00 rewards=0.00,0.00,0.02,0.07,...,1.00
+```
 
 ## Architecture
 
