@@ -173,18 +173,21 @@ def log_end(success: bool, steps: int, score: float, rewards: list[float]) -> No
 
 
 # ---------------------------------------------------------------------------
-# Run a single task
+# Core episode loop (works with any env that has .reset()/.step()/.close())
 # ---------------------------------------------------------------------------
 
-def _run_task(task_id: str) -> float:
-    """Run a single task against the local environment via direct Python calls."""
-    from incident_env.server.environment import IncidentEnvironment
+MAX_STEPS_FALLBACK = 50  # used if obs doesn't report max_steps
+
+
+def _run_episode(task_id: str, env_reset, env_step, env_close, max_steps: int) -> float:
+    """
+    Run one episode. env_reset/env_step/env_close are callables that
+    abstract over sync (local) vs async (docker) mode.
+    """
+    chat = _create_llm_client()
     from incident_env.models import IncidentAction
 
-    env = IncidentEnvironment()
-    obs = env.reset(task_id=task_id)
-
-    chat = _create_llm_client()
+    obs, initial_reward, initial_done = env_reset(task_id)
 
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -199,7 +202,7 @@ def _run_task(task_id: str) -> float:
     log_start(task=task_id, env=BENCHMARK, model=MODEL_NAME)
 
     try:
-        for step in range(1, obs.max_steps + 1):
+        for step in range(1, max_steps + 1):
             try:
                 command = chat(messages)
             except Exception as exc:
@@ -208,12 +211,7 @@ def _run_task(task_id: str) -> float:
 
             command = _clean_command(command)
 
-            action = IncidentAction(command=command)
-            obs = env.step(action)
-
-            reward = float(obs.reward) if obs.reward else 0.0
-            done = bool(obs.done)
-            error = obs.last_command_status if "error" in obs.last_command_status else None
+            obs, reward, done, error = env_step(IncidentAction(command=command))
 
             rewards.append(reward)
             steps_taken = step
@@ -224,7 +222,7 @@ def _run_task(task_id: str) -> float:
 
             # Urgency nudge when running low on steps
             urgency = ""
-            remaining = obs.max_steps - obs.step_number
+            remaining = max_steps - step
             if remaining <= 3:
                 urgency = f"\n\nURGENT: You have only {remaining} steps left! You MUST call diagnose() NOW with your best assessment."
             elif remaining <= 6:
@@ -233,7 +231,7 @@ def _run_task(task_id: str) -> float:
             messages.append({
                 "role": "user",
                 "content": (
-                    f"Result (step {obs.step_number}/{obs.max_steps}):\n"
+                    f"Result (step {step}/{max_steps}):\n"
                     f"{obs.result}\n\n"
                     f"Investigation progress: {obs.investigation_progress:.0%}\n"
                     f"Services investigated: {', '.join(obs.services_investigated) or 'none'}"
@@ -244,15 +242,94 @@ def _run_task(task_id: str) -> float:
             if done:
                 break
 
-        # Score is the final reward (diagnosis score) or last reward
         score = rewards[-1] if rewards else 0.0
         score = min(max(score, 0.0), 1.0)
         success = score >= SUCCESS_THRESHOLD
 
     finally:
+        try:
+            env_close()
+        except Exception as e:
+            print(f"[DEBUG] env close error: {e}", flush=True)
         log_end(success=success, steps=steps_taken, score=score, rewards=rewards)
 
     return score
+
+
+# ---------------------------------------------------------------------------
+# Local mode (direct Python import, no Docker)
+# ---------------------------------------------------------------------------
+
+def _run_local(task_id: str) -> float:
+    """Run via direct Python import — used when IMAGE_NAME is not set."""
+    from incident_env.server.environment import IncidentEnvironment
+
+    env = IncidentEnvironment()
+
+    def reset(tid: str):
+        obs = env.reset(task_id=tid)
+        return obs, 0.0, False
+
+    def step(action):
+        obs = env.step(action)
+        reward = float(obs.reward) if obs.reward else 0.0
+        done = bool(obs.done)
+        error = obs.last_command_status if "error" in obs.last_command_status else None
+        return obs, reward, done, error
+
+    max_steps = env._task.max_steps if env._task else MAX_STEPS_FALLBACK
+
+    # Reset first to get max_steps
+    obs = env.reset(task_id=task_id)
+    max_steps = obs.max_steps
+
+    # Re-create env for clean state
+    env = IncidentEnvironment()
+
+    return _run_episode(task_id, reset, step, lambda: None, max_steps)
+
+
+# ---------------------------------------------------------------------------
+# Docker / HF Space mode (async EnvClient)
+# ---------------------------------------------------------------------------
+
+async def _run_docker(task_id: str) -> float:
+    """Run via async EnvClient connected to a Docker container or HF Space."""
+    from incident_env import IncidentEnv, IncidentAction
+
+    env = await IncidentEnv.from_docker_image(IMAGE_NAME)
+
+    result = await env.reset(task_id=task_id)
+    initial_obs = result.observation
+    max_steps = initial_obs.max_steps
+
+    # Close and recreate for clean episode
+    await env.close()
+    env = await IncidentEnv.from_docker_image(IMAGE_NAME)
+
+    def reset(tid: str):
+        # Will be called inside _run_episode — we need sync wrappers
+        import asyncio
+        loop = asyncio.get_event_loop()
+        r = loop.run_until_complete(env.reset(task_id=tid))
+        return r.observation, float(r.reward or 0.0), r.done
+
+    def step(action):
+        import asyncio
+        loop = asyncio.get_event_loop()
+        r = loop.run_until_complete(env.step(action))
+        obs = r.observation
+        reward = float(r.reward) if r.reward else 0.0
+        done = r.done
+        error = obs.last_command_status if "error" in obs.last_command_status else None
+        return obs, reward, done, error
+
+    def close():
+        import asyncio
+        loop = asyncio.get_event_loop()
+        loop.run_until_complete(env.close())
+
+    return _run_episode(task_id, reset, step, close, max_steps)
 
 
 # ---------------------------------------------------------------------------
@@ -260,12 +337,16 @@ def _run_task(task_id: str) -> float:
 # ---------------------------------------------------------------------------
 
 def main() -> None:
-    # Allow running specific tasks: python -m incident_env.inference hard_phantom_deploy
+    import asyncio
+
     tasks = sys.argv[1:] if len(sys.argv) > 1 else TASK_IDS
 
     scores: dict[str, float] = {}
     for task_id in tasks:
-        score = _run_task(task_id)
+        if IMAGE_NAME:
+            score = asyncio.run(_run_docker(task_id))
+        else:
+            score = _run_local(task_id)
         scores[task_id] = score
 
     # Summary (non-structured, for human readability)
