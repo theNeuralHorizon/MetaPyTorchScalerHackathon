@@ -155,7 +155,7 @@ Tested via Groq with structured `[START]/[STEP]/[END]` logging (temperature=0.1)
 | **Average** | | **0.88** | 0.50 | |
 
 The scores demonstrate clear difficulty progression and model differentiation:
-- **Easy**: Both models solve it — straightforward log -> config -> diagnosis
+- **Easy**: Both models solve it, straightforward log -> config -> diagnosis
 - **Medium**: Kimi K2 traces the full 4-hop causal chain (replica lag -> cache invalidation storm -> redis CPU -> auth slow -> 504s); Llama 3.3 finds the root cause but misses the cascade
 - **Hard**: Kimi K2 identifies the failed rollback on node-2, version mismatch, and proposes schema-aware health checks; Llama 3.3 diagnoses too quickly with only a surface-level symptom
 
