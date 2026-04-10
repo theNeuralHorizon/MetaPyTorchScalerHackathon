@@ -419,28 +419,23 @@ def get_task() -> Task:
             RubricItem(
                 field="root_cause",
                 keywords=["rollback", "failed rollback", "timed out", "partial rollback", "rollback timed out", "node-2 rollback"],
-                weight=0.30,
+                weight=0.35,
+                coverage_services=["deployment-service", "node-2"],
             ),
             RubricItem(
                 field="root_cause",
                 keywords=["version mismatch", "v2.1.0", "2.1.0-rc1", "wrong version", "incompatible version"],
                 weight=0.10,
+                coverage_services=["node-2"],
             ),
             RubricItem(
                 field="root_cause",
                 keywords=["node-2", "node 2"],
                 weight=0.10,
             ),
-            RubricItem(
-                field="root_cause",
-                keywords=["node-3 cpu", "batch job", "cron", "red herring", "unrelated", "not the cause", "scheduled job"],
-                weight=0.05,
-            ),
-            RubricItem(
-                field="root_cause",
-                keywords=["payment", "retry", "symptom", "consequence"],
-                weight=0.05,
-            ),
+            # Removed: node-3 "batch job/red herring" item — was teaching the answer.
+            # Removed: payment "retry/symptom" item — was teaching the answer.
+            # Red herrings handled by false-positive penalty in grader.
             RubricItem(
                 field="affected_services",
                 keywords=["deployment", "deploy"],
@@ -454,12 +449,14 @@ def get_task() -> Task:
             RubricItem(
                 field="remediation",
                 keywords=["redeploy", "force rollback", "restart node-2", "deploy v2.0.3", "re-deploy", "manual rollback"],
-                weight=0.15,
+                weight=0.175,
+                coverage_services=["deployment-service"],
             ),
             RubricItem(
                 field="remediation",
                 keywords=["health check", "schema validation", "version check", "deep health", "business logic health"],
-                weight=0.10,
+                weight=0.125,
+                coverage_services=["load-balancer", "node-2"],
             ),
         ],
         affected_services=[

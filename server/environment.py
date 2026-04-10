@@ -148,7 +148,7 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
         if result.is_diagnosis:
             if result.diagnosis_payload is None:
                 return self._obs(step_reward, result.output, result.result_type, "error")
-            score = grade_diagnosis(result.diagnosis_payload, self._task)
+            score = grade_diagnosis(result.diagnosis_payload, self._task, self._investigated)
             self._state.current_score = score
             self._state.root_cause_found = score >= 0.5
             self._done = True
@@ -165,16 +165,14 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
         # --- Normal investigation ---
         if result.service_touched and result.service_touched not in self._investigated:
             self._investigated.add(result.service_touched)
-            # Reward for investigating a genuinely affected service
             if result.service_touched in self._task.affected_services:
-                step_reward += 0.02
+                step_reward += 0.01  # Small reward for investigating affected service
+            elif result.service_touched in self._task.red_herrings:
+                step_reward -= 0.005  # Tiny penalty for chasing red herrings
 
         if result.is_key_evidence and result.output not in self._evidence_found:
             self._evidence_found.add(result.output[:80])
-            step_reward += 0.03
-            # Extra reward for the first piece of key evidence
-            if len(self._evidence_found) == 1:
-                step_reward += 0.02
+            step_reward += 0.01  # Small reward for finding key evidence
 
         self._cumulative_reward += step_reward
 
@@ -200,10 +198,12 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
     def _investigation_progress(self) -> float:
         if self._task is None:
             return 0.0
-        total_services = len(self._task.affected_services)
+        # Count ALL investigated services / ALL available services.
+        # Does NOT reveal which services are affected (no information leak).
+        total_services = len(self._task.services)
         if total_services == 0:
             return 0.0
-        return round(min(1.0, len(self._investigated & set(self._task.affected_services)) / total_services), 2)
+        return round(min(1.0, len(self._investigated) / total_services), 2)
 
     def _obs(
         self,
@@ -220,8 +220,8 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
             task_description=self._task.description,
             result=result,
             result_type=result_type,
-            active_alerts=self._task.alerts,
-            available_commands=AVAILABLE_COMMANDS,
+            active_alerts=[],  # Only sent on reset; agents should use get_alerts()
+            available_commands=[],  # Only sent on reset; static list
             step_number=self._state.step_count,
             max_steps=self._task.max_steps,
             last_command_status=status,

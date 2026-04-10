@@ -58,10 +58,13 @@ def _clean_command(raw: str) -> str:
 # Environment config
 # ---------------------------------------------------------------------------
 
-API_BASE_URL: str = os.getenv("API_BASE_URL", "https://router.huggingface.co/v1")
-MODEL_NAME: str = os.getenv("MODEL_NAME", "meta-llama/Llama-3.1-70B-Instruct")
-API_KEY: str = os.getenv("HF_TOKEN") or os.getenv("OPENAI_API_KEY") or os.getenv("API_KEY") or ""
-IMAGE_NAME: str | None = os.getenv("IMAGE_NAME") or os.getenv("LOCAL_IMAGE_NAME")
+API_BASE_URL = os.getenv("API_BASE_URL", "https://router.huggingface.co/v1")
+MODEL_NAME = os.getenv("MODEL_NAME", "meta-llama/Llama-3.1-70B-Instruct")
+HF_TOKEN = os.getenv("HF_TOKEN")
+IMAGE_NAME = os.getenv("IMAGE_NAME") or os.getenv("LOCAL_IMAGE_NAME")
+
+if HF_TOKEN is None:
+    raise ValueError("HF_TOKEN environment variable is required")
 
 TASK_IDS = ["easy_db_timeout", "medium_config_drift", "hard_phantom_deploy"]
 BENCHMARK = "incident_env"
@@ -123,10 +126,10 @@ def log_step(step: int, action: str, reward: float, done: bool, error: Optional[
     )
 
 
-def log_end(success: bool, steps: int, score: float, rewards: List[float]) -> None:
+def log_end(success: bool, steps: int, rewards: List[float]) -> None:
     rewards_str = ",".join(f"{r:.2f}" for r in rewards)
     print(
-        f"[END] success={str(success).lower()} steps={steps} score={score:.2f} rewards={rewards_str}",
+        f"[END] success={str(success).lower()} steps={steps} rewards={rewards_str}",
         flush=True,
     )
 
@@ -160,7 +163,7 @@ async def _run_docker_task(task_id: str) -> float:
     """Run one task via async EnvClient connected to Docker container."""
     from incident_env import IncidentEnv, IncidentAction
 
-    client = OpenAI(base_url=API_BASE_URL, api_key=API_KEY)
+    client = OpenAI(base_url=API_BASE_URL, api_key=HF_TOKEN)
     env = await IncidentEnv.from_docker_image(IMAGE_NAME)
 
     rewards: List[float] = []
@@ -228,7 +231,7 @@ async def _run_docker_task(task_id: str) -> float:
             await env.close()
         except Exception as e:
             print(f"[DEBUG] env.close() error: {e}", flush=True)
-        log_end(success=success, steps=steps_taken, score=score, rewards=rewards)
+        log_end(success=success, steps=steps_taken, rewards=rewards)
 
     return score
 
@@ -243,7 +246,7 @@ def _run_local_task(task_id: str) -> float:
     from incident_env.server.environment import IncidentEnvironment
     from incident_env.models import IncidentAction
 
-    client = OpenAI(base_url=API_BASE_URL, api_key=API_KEY)
+    client = OpenAI(base_url=API_BASE_URL, api_key=HF_TOKEN)
     env = IncidentEnvironment()
 
     rewards: List[float] = []
@@ -304,7 +307,7 @@ def _run_local_task(task_id: str) -> float:
         success = score >= SUCCESS_THRESHOLD
 
     finally:
-        log_end(success=success, steps=steps_taken, score=score, rewards=rewards)
+        log_end(success=success, steps=steps_taken, rewards=rewards)
 
     return score
 
@@ -327,7 +330,7 @@ def main() -> None:
         except Exception as exc:
             print(f"[DEBUG] Task {task_id} failed: {exc}", flush=True)
             score = 0.0
-            log_end(success=False, steps=0, score=0.0, rewards=[])
+            log_end(success=False, steps=0, rewards=[])
         scores[task_id] = score
 
     # Summary

@@ -22,6 +22,7 @@ class RubricItem:
     field: str
     keywords: list[str]
     weight: float
+    coverage_services: list[str] = field(default_factory=list)
 
     def check(self, diagnosis: dict[str, Any]) -> bool:
         value = diagnosis.get(self.field, "")

@@ -316,6 +316,7 @@ def get_task() -> Task:
                 field="root_cause",
                 keywords=["port", "5433", "5432", "wrong port", "misconfigured", "database port", "config"],
                 weight=0.4,
+                coverage_services=["user-service", "postgres-db"],
             ),
             RubricItem(
                 field="affected_services",
@@ -341,6 +342,7 @@ def get_task() -> Task:
                 field="remediation",
                 keywords=["port", "5432", "fix config", "change port", "update config", "correct port", "config change"],
                 weight=0.2,
+                coverage_services=["user-service"],
             ),
         ],
         affected_services=["user-service", "api-gateway"],

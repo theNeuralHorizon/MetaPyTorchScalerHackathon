@@ -474,28 +474,29 @@ def get_task() -> Task:
             RubricItem(
                 field="root_cause",
                 keywords=["replica", "replication lag", "replication slot", "stale", "wal", "postgres-replica"],
-                weight=0.30,
+                weight=0.325,
+                coverage_services=["postgres-replica", "postgres-primary"],
             ),
             RubricItem(
                 field="root_cause",
                 keywords=["cache invalidation", "invalidation storm", "invalidation flood", "cache storm"],
                 weight=0.15,
+                coverage_services=["redis-cluster", "catalog-service"],
             ),
             RubricItem(
                 field="root_cause",
                 keywords=["redis", "cpu", "slow", "redis-cluster"],
                 weight=0.10,
+                coverage_services=["redis-cluster"],
             ),
             RubricItem(
                 field="root_cause",
                 keywords=["auth", "token", "auth-service"],
                 weight=0.10,
+                coverage_services=["auth-service"],
             ),
-            RubricItem(
-                field="root_cause",
-                keywords=["elasticsearch scheduled", "index rebuild", "not related", "red herring", "unrelated"],
-                weight=0.05,
-            ),
+            # Removed: elasticsearch "red herring" rubric item — was teaching the answer.
+            # Red herrings are now handled by false-positive penalty in grader.
             RubricItem(
                 field="severity",
                 keywords=["high", "critical"],
@@ -504,7 +505,8 @@ def get_task() -> Task:
             RubricItem(
                 field="remediation",
                 keywords=["replication", "replica", "slot", "resync", "fix replication", "restart replica", "recreate slot"],
-                weight=0.15,
+                weight=0.175,
+                coverage_services=["postgres-replica"],
             ),
             RubricItem(
                 field="remediation",
