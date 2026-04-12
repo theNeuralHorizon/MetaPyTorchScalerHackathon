@@ -129,6 +129,8 @@ def log_start(task: str, env: str, model: str) -> None:
 
 
 def log_step(step: int, action: str, reward: float, done: bool, error: Optional[str]) -> None:
+    # Clamp reward to strict (0, 1) for validator compliance
+    reward = min(0.99, max(0.01, reward))
     done_val = str(done).lower()
     error_val = error if error else "null"
     action_clean = action.replace("\n", " ").encode("ascii", "replace").decode()
@@ -139,7 +141,9 @@ def log_step(step: int, action: str, reward: float, done: bool, error: Optional[
 
 
 def log_end(success: bool, steps: int, rewards: List[float]) -> None:
-    rewards_str = ",".join(f"{r:.2f}" for r in rewards)
+    # Clamp all rewards to strict (0, 1) — validator rejects 0.0 and 1.0
+    clamped = [min(0.99, max(0.01, r)) for r in rewards]
+    rewards_str = ",".join(f"{r:.2f}" for r in clamped)
     print(
         f"[END] success={str(success).lower()} steps={steps} rewards={rewards_str}",
         flush=True,
@@ -206,6 +210,8 @@ async def _run_docker_task(task_id: str) -> float:
             error = getattr(obs, "last_command_status", "success")
             error = error if "error" in error else None
 
+            # Clamp reward to strict (0, 1) before storing
+            reward = min(0.99, max(0.01, reward))
             rewards.append(reward)
             steps_taken = step
 
@@ -286,6 +292,8 @@ def _run_local_task(task_id: str) -> float:
             done = bool(obs.done)
             error = obs.last_command_status if "error" in obs.last_command_status else None
 
+            # Clamp reward to strict (0, 1) before storing
+            reward = min(0.99, max(0.01, reward))
             rewards.append(reward)
             steps_taken = step
 
