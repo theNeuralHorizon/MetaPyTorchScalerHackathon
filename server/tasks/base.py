@@ -10,28 +10,25 @@ from typing import Any
 @dataclass
 class RubricItem:
     """
-    A single grading criterion.
+    A single grading criterion based purely on investigation outcomes.
 
-    field      – which diagnosis key to check: "root_cause", "affected_services",
-                 "severity", or "remediation"
-    keywords   – at least ONE must appear (case-insensitive substring match) for
-                 this item to award credit
+    metric     – which outcome list to check: "services_investigated",
+                 "evidence_found", or "red_herrings_visited"
+    keywords   – at least ONE must appear for this item to match
     weight     – score contribution (all items in a task sum to 1.0)
+    must_avoid – if True, awards credit ONLY if none of the keywords are found
     """
 
-    field: str
+    metric: str
     keywords: list[str]
     weight: float
-    coverage_services: list[str] = field(default_factory=list)
+    must_avoid: bool = False
 
-    def check(self, diagnosis: dict[str, Any]) -> bool:
-        value = diagnosis.get(self.field, "")
-        if isinstance(value, list):
-            # e.g. affected_services is a list – join to a single string for matching
-            text = " ".join(str(v) for v in value).lower()
-        else:
-            text = str(value).lower()
-        return any(kw.lower() in text for kw in self.keywords)
+    def check(self, outcome: dict[str, Any]) -> bool:
+        values = outcome.get(self.metric, [])
+        text = " ".join(str(v) for v in values).lower()
+        found = any(kw.lower() in text for kw in self.keywords)
+        return not found if self.must_avoid else found
 
 
 @dataclass

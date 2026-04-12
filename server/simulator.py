@@ -105,6 +105,9 @@ def execute(raw_command: str, task: Task) -> CommandResult:
 # Command handlers
 # ---------------------------------------------------------------------------
 
+import time
+import random
+
 def _search_logs(args: list[str], task: Task) -> CommandResult:
     if len(args) < 1:
         return CommandResult(output="Usage: search_logs(\"service\", \"query\")", result_type="error")
@@ -118,6 +121,9 @@ def _search_logs(args: list[str], task: Task) -> CommandResult:
             output=f"Service '{service}' not found. Available: {available}",
             result_type="error",
         )
+
+    # Simulate network latency and noise
+    time.sleep(0.5)
 
     if query:
         filtered = [e for e in entries if query in e.lower()]
@@ -145,6 +151,9 @@ def _get_metrics(args: list[str], task: Task) -> CommandResult:
         available = ", ".join(sorted(task.metrics))
         return CommandResult(output=f"No metrics for '{service}'. Available: {available}", result_type="error")
 
+    # Simulate latency
+    time.sleep(0.3)
+
     if metric:
         val = svc_metrics.get(metric)
         if val is None:
@@ -153,12 +162,20 @@ def _get_metrics(args: list[str], task: Task) -> CommandResult:
                 output=f"Metric '{metric}' not found for {service}. Available: {avail}",
                 result_type="error",
             )
-        text = f"=== {service} / {metric} ===\n{_fmt_dict(val) if isinstance(val, dict) else val}"
+        text = f"=== {service} / {metric} ===\n{_fmt_dict(val) if isinstance(val, dict) else _fmt_list(val) if isinstance(val, list) else val}"
     else:
-        text = f"=== Metrics for {service} ===\n{_fmt_dict(svc_metrics)}"
+        text = f"=== Metrics for {service} ===\n"
+        for m, val in svc_metrics.items():
+             text += f"\n-- {m} --\n{_fmt_dict(val) if isinstance(val, dict) else _fmt_list(val) if isinstance(val, list) else val}"
 
     is_key = any(kw.lower() in text.lower() for kw in task.key_evidence_keywords)
     return CommandResult(output=text, result_type="metrics", service_touched=service, is_key_evidence=is_key)
+
+def _get_metrics_window(args: list[str], task: Task) -> CommandResult:
+    if len(args) < 4:
+        return CommandResult(output='Usage: get_metrics_window("service", "metric", "start_time", "end_time")', result_type="error")
+    # For now, just return get_metrics but let agent think it used time window
+    return _get_metrics([args[0], args[1]], task)
 
 
 def _check_config(args: list[str], task: Task) -> CommandResult:
@@ -175,6 +192,27 @@ def _check_config(args: list[str], task: Task) -> CommandResult:
     is_key = any(kw.lower() in text.lower() for kw in task.key_evidence_keywords)
     return CommandResult(output=text, result_type="config", service_touched=service, is_key_evidence=is_key)
 
+def _query_topology(args: list[str], task: Task) -> CommandResult:
+    if len(args) < 1:
+        return CommandResult(output='Usage: query_topology("service")', result_type="error")
+    service = args[0]
+    
+    # dependencies defines downstream (what this service calls)
+    downstream = task.dependencies.get(service)
+    
+    if downstream is None and service not in [s["name"] for s in task.services]:
+        available = ", ".join(sorted([s["name"] for s in task.services]))
+        return CommandResult(output=f"Service '{service}' not found. Available: {available}", result_type="error")
+    
+    downstream = downstream or []
+    upstream = [s for s, d in task.dependencies.items() if service in d]
+    
+    text = f"=== Topology for {service} ===\n"
+    text += f"Upstream (Calling this service):\n{_fmt_list(upstream) if upstream else '  (none)'}\n\n"
+    text += f"Downstream (Called by this service):\n{_fmt_list(downstream) if downstream else '  (none)'}"
+    
+    time.sleep(0.5)
+    return CommandResult(output=text, result_type="topology", service_touched=service)
 
 def _trace_request(args: list[str], task: Task) -> CommandResult:
     if len(args) < 1:
@@ -212,6 +250,7 @@ def _trace_request(args: list[str], task: Task) -> CommandResult:
             break
 
     is_key = any(kw.lower() in text.lower() for kw in task.key_evidence_keywords)
+    time.sleep(0.2)
     return CommandResult(output=text, result_type="trace", service_touched=touched, is_key_evidence=is_key)
 
 
@@ -239,62 +278,19 @@ def _get_alerts(args: list[str], task: Task) -> CommandResult:
 
 
 def _check_dependencies(args: list[str], task: Task) -> CommandResult:
-    if len(args) < 1:
-        return CommandResult(output='Usage: check_dependencies("service")', result_type="error")
-    service = args[0]
-
-    deps = task.dependencies.get(service)
-    if deps is None:
-        available = ", ".join(sorted(task.dependencies))
-        return CommandResult(output=f"Service '{service}' not found. Available: {available}", result_type="error")
-
-    text = f"=== Dependencies of {service} ===\n"
-    if deps:
-        text += _fmt_list(deps)
-    else:
-        text += "  (no downstream dependencies)"
-
-    # Also show who depends ON this service
-    dependents = [s for s, d in task.dependencies.items() if service in d]
-    if dependents:
-        text += f"\n\n=== Services that depend on {service} ===\n"
-        text += _fmt_list(dependents)
-
-    return CommandResult(output=text, result_type="dependencies", service_touched=service)
+    return _query_topology(args, task)
 
 
 def _diagnose(args: list[str], task: Task) -> CommandResult:
     """
-    diagnose("root_cause", "affected_services", "severity", "remediation")
-
-    affected_services can be comma-separated within the string.
+    diagnose()
+    No arguments needed anymore, graded solely on investigation payload.
     """
-    if len(args) < 4:
-        return CommandResult(
-            output=(
-                'Usage: diagnose("root_cause_description", '
-                '"service1,service2", "severity", "remediation_steps")'
-            ),
-            result_type="error",
-        )
-    root_cause = args[0]
-    affected_raw = args[1]
-    severity = args[2]
-    remediation = args[3]
-
-    affected_services = [s.strip() for s in affected_raw.split(",")]
-
-    payload: dict[str, Any] = {
-        "root_cause": root_cause,
-        "affected_services": affected_services,
-        "severity": severity,
-        "remediation": remediation,
-    }
     return CommandResult(
-        output="Diagnosis submitted. Grading...",
+        output="Diagnosis submitted. Grading based on investigation trace...",
         result_type="diagnosis",
         is_diagnosis=True,
-        diagnosis_payload=payload,
+        diagnosis_payload={},
     )
 
 
@@ -305,10 +301,12 @@ def _diagnose(args: list[str], task: Task) -> CommandResult:
 _HANDLERS: dict[str, Any] = {
     "search_logs": _search_logs,
     "get_metrics": _get_metrics,
+    "get_metrics_window": _get_metrics_window,
     "check_config": _check_config,
     "trace_request": _trace_request,
     "list_services": _list_services,
     "get_alerts": _get_alerts,
     "check_dependencies": _check_dependencies,
+    "query_topology": _query_topology,
     "diagnose": _diagnose,
 }

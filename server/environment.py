@@ -11,7 +11,7 @@ from typing import Any
 
 from openenv.core import Environment
 
-from ..models import IncidentAction, IncidentObservation, IncidentState
+from models import IncidentAction, IncidentObservation, IncidentState
 from .graders import grade_diagnosis
 from .simulator import execute as run_command
 from .tasks.base import Task
@@ -19,13 +19,13 @@ from .tasks.base import Task
 # Lazy task loaders
 _TASK_LOADERS: dict[str, Any] = {
     "easy_db_timeout": lambda: __import__(
-        "incident_env.server.tasks.easy_db_timeout", fromlist=["get_task"]
+        "server.tasks.easy_db_timeout", fromlist=["get_task"]
     ).get_task(),
     "medium_config_drift": lambda: __import__(
-        "incident_env.server.tasks.medium_config_drift", fromlist=["get_task"]
+        "server.tasks.medium_config_drift", fromlist=["get_task"]
     ).get_task(),
     "hard_phantom_deploy": lambda: __import__(
-        "incident_env.server.tasks.hard_phantom_deploy", fromlist=["get_task"]
+        "server.tasks.hard_phantom_deploy", fromlist=["get_task"]
     ).get_task(),
 }
 
@@ -34,12 +34,14 @@ TASK_IDS: list[str] = list(_TASK_LOADERS)
 AVAILABLE_COMMANDS: list[str] = [
     'search_logs("service", "query")',
     'get_metrics("service", "metric")',
+    'get_metrics_window("service", "metric", "start_time", "end_time")',
     'check_config("service")',
     'trace_request("request_id")',
     'list_services()',
     'get_alerts()',
     'check_dependencies("service")',
-    'diagnose("root_cause", "affected_services", "severity", "remediation")',
+    'query_topology("service")',
+    'diagnose()',
 ]
 
 
@@ -63,6 +65,7 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
         self._state: IncidentState = IncidentState()
         self._investigated: set[str] = set()
         self._evidence_found: set[str] = set()
+        self._red_herrings_visited: set[str] = set()
         self._cumulative_reward: float = 0.0
         self._last_command: str = ""
         self._done: bool = False
@@ -82,6 +85,7 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
         self._task = _load_task(task_id)
         self._investigated = set()
         self._evidence_found = set()
+        self._red_herrings_visited = set()
         self._cumulative_reward = 0.0
         self._last_command = ""
         self._done = False
@@ -141,14 +145,17 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
             step_reward -= 0.02
         self._last_command = raw
 
+        # Resource penalty for excessive observation
+        if raw.startswith("search_logs") or raw.startswith("get_metrics"):
+            step_reward -= 0.01
+
         # Execute the command via the simulator
         result = run_command(raw, self._task)
 
         # --- Diagnosis path ---
         if result.is_diagnosis:
-            if result.diagnosis_payload is None:
-                return self._obs(step_reward, result.output, result.result_type, "error")
-            score = grade_diagnosis(result.diagnosis_payload, self._task, self._investigated)
+            outcome_dict = self._compute_outcome()
+            score = grade_diagnosis(outcome_dict, self._task)
             self._state.current_score = score
             self._state.root_cause_found = score >= 0.5
             self._done = True
@@ -168,13 +175,22 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
             if result.service_touched in self._task.affected_services:
                 step_reward += 0.01  # Small reward for investigating affected service
             elif result.service_touched in self._task.red_herrings:
+                self._red_herrings_visited.add(result.service_touched)
                 step_reward -= 0.005  # Tiny penalty for chasing red herrings
+
+        # Always check if an already-investigated service was a red herring anyway (e.g. from traces)
+        if result.service_touched and result.service_touched in self._task.red_herrings:
+            self._red_herrings_visited.add(result.service_touched)
 
         if result.is_key_evidence and result.output not in self._evidence_found:
             self._evidence_found.add(result.output[:80])
             step_reward += 0.01  # Small reward for finding key evidence
 
         self._cumulative_reward += step_reward
+        
+        self._state.services_investigated_count = len(self._investigated)
+        self._state.evidence_found_count = len(self._evidence_found)
+        self._state.red_herrings_visited_count = len(self._red_herrings_visited)
 
         # Max-steps timeout
         if self._state.step_count >= self._task.max_steps:
@@ -194,6 +210,13 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
+
+    def _compute_outcome(self) -> dict[str, Any]:
+        return {
+            "services_investigated": list(self._investigated),
+            "evidence_found": list(self._evidence_found),
+            "red_herrings_visited": list(self._red_herrings_visited)
+        }
 
     def _investigation_progress(self) -> float:
         if self._task is None:

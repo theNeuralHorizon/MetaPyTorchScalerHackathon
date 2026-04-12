@@ -50,3 +50,8 @@ class IncidentState(State):
     task_id: str = ""
     current_score: float = 0.0
     root_cause_found: bool = False
+    
+    # Outcome metrics
+    services_investigated_count: int = 0
+    evidence_found_count: int = 0
+    red_herrings_visited_count: int = 0

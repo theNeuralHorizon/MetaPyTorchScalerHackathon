@@ -19,56 +19,38 @@ from .tasks.base import Task
 
 
 def grade_diagnosis(
-    diagnosis: dict[str, Any],
+    outcome: dict[str, Any],
     task: Task,
-    investigated_services: set[str] | None = None,
 ) -> float:
     """
-    Score a diagnosis dict against the task's rubric.
+    Score the investigation outcome against the task's rubric.
 
     Parameters
     ----------
-    diagnosis : dict
-        Keys: ``root_cause``, ``affected_services``, ``severity``, ``remediation``.
+    outcome : dict
+        Keys: ``services_investigated``, ``evidence_found``, ``red_herrings_visited``.
     task : Task
         Loaded task with ``grading_rubric`` populated.
-    investigated_services : set[str] | None
-        Services the agent actually investigated. Used for coverage gating.
 
     Returns
     -------
     float
         A score in (0.01, 0.99).
     """
-    if investigated_services is None:
-        investigated_services = set()
 
     score = 0.0
 
     for item in task.grading_rubric:
-        if item.check(diagnosis):
-            credit = item.weight
+        if item.check(outcome):
+            score += item.weight
 
-            # Coverage gate: if this item requires investigation of specific
-            # services, reduce credit proportionally to how many were covered.
-            if item.coverage_services:
-                covered = len(investigated_services & set(item.coverage_services))
-                total = len(item.coverage_services)
-                coverage_ratio = covered / total if total > 0 else 1.0
-                # 50% base credit + 50% from coverage (so 0 coverage = 50%, full = 100%)
-                credit *= (0.5 + 0.5 * coverage_ratio)
-
-            score += credit
-
-    # False-positive penalty: deduct for listing red herrings as affected
-    listed_services = diagnosis.get("affected_services", [])
-    if isinstance(listed_services, str):
-        listed_services = [s.strip() for s in listed_services.split(",")]
-    listed_text = " ".join(str(s).lower() for s in listed_services)
-
+    # False-positive penalty: deduct for visiting red herrings
+    red_herrings_visited = outcome.get("red_herrings_visited", [])
     for rh in task.red_herrings:
-        if rh.lower() in listed_text:
+        # Check if the red herring was investigated
+        if any(rh.lower() in str(srv).lower() for srv in red_herrings_visited):
             score -= 0.03
 
     # Clamp to strict (0, 1) — validator rejects exactly 0.0 and 1.0
     return round(min(0.99, max(0.01, score)), 4)
+

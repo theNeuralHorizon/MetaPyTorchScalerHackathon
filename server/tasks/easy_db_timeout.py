@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from .base import RubricItem, Task
 
-
 def get_task() -> Task:
     return Task(
         task_id="easy_db_timeout",
@@ -21,9 +20,6 @@ def get_task() -> Task:
             "failing. On-call SRE needed immediately."
         ),
         max_steps=20,
-        # ------------------------------------------------------------------
-        # Service topology
-        # ------------------------------------------------------------------
         services=[
             {
                 "name": "web-frontend",
@@ -37,7 +33,7 @@ def get_task() -> Task:
                 "version": "2.1.0",
                 "status": "degraded",
                 "description": "Main entry-point, routes to internal services",
-                "dependencies": ["user-service", "product-service"],
+                "dependencies": ["user-service", "product-service", "image-service"],
             },
             {
                 "name": "user-service",
@@ -67,18 +63,23 @@ def get_task() -> Task:
                 "description": "Session and query cache",
                 "dependencies": [],
             },
+            {
+                "name": "image-service",
+                "version": "1.1.0",
+                "status": "warning",
+                "description": "Handles user avatar uploads and resizing",
+                "dependencies": ["redis-cache"],
+            },
         ],
         dependencies={
             "web-frontend": ["api-gateway"],
-            "api-gateway": ["user-service", "product-service"],
+            "api-gateway": ["user-service", "product-service", "image-service"],
             "user-service": ["postgres-db", "redis-cache"],
             "product-service": ["postgres-db"],
             "postgres-db": [],
             "redis-cache": [],
+            "image-service": ["redis-cache"],
         },
-        # ------------------------------------------------------------------
-        # Initial alerts
-        # ------------------------------------------------------------------
         alerts=[
             {
                 "id": "alert-001",
@@ -96,10 +97,15 @@ def get_task() -> Task:
                 "timestamp": "2026-04-01T09:47:15Z",
                 "duration_minutes": 14,
             },
+            {
+                "id": "alert-003",
+                "severity": "medium",
+                "service": "image-service",
+                "message": "Memory warning: heap usage > 85%",
+                "timestamp": "2026-04-01T09:42:00Z",
+                "duration_minutes": 19,
+            },
         ],
-        # ------------------------------------------------------------------
-        # Pre-generated logs  (all entries are static strings)
-        # ------------------------------------------------------------------
         logs={
             "web-frontend": [
                 "[INFO]  2026-04-01T09:46:58Z  Static assets served from CDN – OK",
@@ -150,67 +156,71 @@ def get_task() -> Task:
                 "[INFO]  2026-04-01T09:47:00Z  memory_used=214MB, hit_rate=94.2%",
                 "[INFO]  2026-04-01T09:47:00Z  No connection errors",
             ],
+            "image-service": [
+                "[INFO]  2026-04-01T09:40:00Z  image-service started",
+                "[WARN]  2026-04-01T09:42:00Z  Memory usage exceeded 85% threshold",
+                "[WARN]  2026-04-01T09:45:00Z  GC pause 1.2s",
+                "[INFO]  2026-04-01T09:46:00Z  Memory usage stabilized at 86%",
+                "[INFO]  2026-04-01T09:47:00Z  Processing avatar uploads normally",
+           ],
         },
-        # ------------------------------------------------------------------
-        # Metrics (formatted as string summaries for easy LLM reading)
-        # ------------------------------------------------------------------
         metrics={
             "api-gateway": {
-                "error_rate": {
-                    "current": "12.3%",
-                    "normal": "0.1%",
-                    "trend": "spiked 14 minutes ago, stable at ~12%",
-                    "breakdown": "all errors are 500s routed to user-service",
-                },
-                "latency_p99": {
-                    "current": "5200ms",
-                    "normal": "180ms",
-                    "trend": "elevated since 09:47",
-                },
-                "requests_per_sec": {
-                    "current": "340",
-                    "normal": "350",
-                    "note": "product-service requests serving normally",
-                },
+                "error_rate": [
+                    {"timestamp": "2026-04-01T09:30:00Z", "value": "0.1%"},
+                    {"timestamp": "2026-04-01T09:47:00Z", "value": "2.4%"},
+                    {"timestamp": "2026-04-01T09:48:00Z", "value": "12.3%"},
+                ],
+                "latency_p99": [
+                    {"timestamp": "2026-04-01T09:30:00Z", "value": "180ms"},
+                    {"timestamp": "2026-04-01T09:48:00Z", "value": "5200ms"},
+                ],
+                "requests_per_sec": [
+                    {"timestamp": "2026-04-01T09:48:00Z", "value": "340"},
+                ],
             },
             "user-service": {
-                "error_rate": {
-                    "current": "100%",
-                    "normal": "0.2%",
-                    "trend": "100% since service restart at 09:40",
-                },
-                "db_connection_errors": {
-                    "current": "5 (exhausted retries)",
-                    "normal": "0",
-                    "trend": "5 errors at startup, service marked unhealthy",
-                },
-                "health_check": {
-                    "current": "FAILING",
-                    "normal": "OK",
-                },
+                "error_rate": [
+                    {"timestamp": "2026-04-01T09:39:00Z", "value": "0.2%"},
+                    {"timestamp": "2026-04-01T09:40:00Z", "value": "100%"},
+                ],
+                "db_connection_errors": [
+                    {"timestamp": "2026-04-01T09:40:24Z", "value": "5"},
+                ],
+                "health_check": [
+                    {"timestamp": "2026-04-01T09:40:24Z", "status": "FAILING"},
+                ],
             },
             "postgres-db": {
-                "connections_active": {
-                    "current": "48",
-                    "normal": "50",
-                    "note": "No connections from user-service (0 vs expected 10)",
-                },
-                "queries_per_sec": {
-                    "current": "820",
-                    "normal": "850",
-                    "note": "All traffic from product-service and other services",
-                },
-                "replication_lag": {"current": "0ms", "normal": "0ms"},
+                "connections_active": [
+                    {"timestamp": "2026-04-01T09:48:00Z", "value": "48"},
+                ],
+                "queries_per_sec": [
+                    {"timestamp": "2026-04-01T09:48:00Z", "value": "820"},
+                ],
+                "replication_lag": [
+                    {"timestamp": "2026-04-01T09:48:00Z", "value": "0ms"},
+                ],
             },
             "redis-cache": {
-                "hit_rate": {"current": "94.2%", "normal": "95%"},
-                "memory_used_mb": {"current": "214", "normal": "200"},
-                "connected_clients": {"current": "3", "normal": "15", "note": "user-service not connected"},
+                "hit_rate": [
+                    {"timestamp": "2026-04-01T09:48:00Z", "value": "94.2%"},
+                ],
+                "memory_used_mb": [
+                    {"timestamp": "2026-04-01T09:48:00Z", "value": "214"},
+                ],
+                "connected_clients": [
+                    {"timestamp": "2026-04-01T09:48:00Z", "value": "3"},
+                ],
             },
+            "image-service": {
+                "heap_usage": [
+                    {"timestamp": "2026-04-01T09:40:00Z", "value": "40%"},
+                    {"timestamp": "2026-04-01T09:42:00Z", "value": "85%"},
+                    {"timestamp": "2026-04-01T09:46:00Z", "value": "86%"},
+                ]
+            }
         },
-        # ------------------------------------------------------------------
-        # Configs  (the smoking gun is user-service.database.port = 5433)
-        # ------------------------------------------------------------------
         configs={
             "api-gateway": {
                 "listen_port": 8080,
@@ -255,9 +265,6 @@ def get_task() -> Task:
                 "last_changed": "2026-03-20T09:00:00Z",
             },
         },
-        # ------------------------------------------------------------------
-        # Distributed traces (a few requests to trace)
-        # ------------------------------------------------------------------
         traces={
             "req-a1b2c3": [
                 {
@@ -299,9 +306,6 @@ def get_task() -> Task:
                 },
             ],
         },
-        # ------------------------------------------------------------------
-        # Ground truth and grading
-        # ------------------------------------------------------------------
         root_cause={
             "summary": "user-service database port misconfigured as 5433 instead of 5432",
             "service": "user-service",
@@ -313,40 +317,28 @@ def get_task() -> Task:
         },
         grading_rubric=[
             RubricItem(
-                field="root_cause",
-                keywords=["port", "5433", "5432", "wrong port", "misconfigured", "database port", "config"],
+                metric="evidence_found",
+                keywords=["5433", "wrong port", "port 5433", "database.port", "INFRA-4421"],
                 weight=0.4,
-                coverage_services=["user-service", "postgres-db"],
             ),
             RubricItem(
-                field="affected_services",
+                metric="services_investigated",
                 keywords=["user-service", "user service"],
-                weight=0.15,
+                weight=0.3,
             ),
             RubricItem(
-                field="affected_services",
-                keywords=["postgres", "database", "db"],
-                weight=0.05,
+                metric="services_investigated",
+                keywords=["postgres", "database", "db", "postgres-db"],
+                weight=0.1,
             ),
             RubricItem(
-                field="affected_services",
+                metric="services_investigated",
                 keywords=["api-gateway", "api gateway"],
-                weight=0.1,
-            ),
-            RubricItem(
-                field="severity",
-                keywords=["high", "critical"],
-                weight=0.1,
-            ),
-            RubricItem(
-                field="remediation",
-                keywords=["port", "5432", "fix config", "change port", "update config", "correct port", "config change"],
                 weight=0.2,
-                coverage_services=["user-service"],
             ),
         ],
         affected_services=["user-service", "api-gateway"],
-        red_herrings=[],
+        red_herrings=["image-service"],
         symptom_keywords=[
             "connection refused",
             "5433",
