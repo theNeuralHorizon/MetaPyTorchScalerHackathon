@@ -7,6 +7,7 @@ lookup, grading) is delegated to ``simulator`` and ``graders``.
 from __future__ import annotations
 
 import importlib
+import re
 import uuid
 from typing import Any
 
@@ -156,15 +157,14 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
 
         # --- Access control check (partial observability) ---
         # If a command targets a locked service, deny unless unlocked
-        import re
         access_match = re.match(r'request_access\(["\']([^"\']+)["\']\)', raw)
         if access_match:
             service = access_match.group(1)
             if service in self._task.locked_services:
                 self._unlocked_services.add(service)
 
-        # Check if command targets a locked service
-        service_match = re.match(r'\w+\(["\']([^"\']+)["\']', raw)
+        # Check if command targets a locked service ([\w-]+ handles hyphenated names)
+        service_match = re.match(r'[\w-]+\(["\']([^"\']+)["\']', raw)
         cmd_name = raw.split("(")[0] if "(" in raw else ""
         if (
             service_match
@@ -275,7 +275,8 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
         Compute investigation outcome metrics independently of diagnosis text.
         Used by the grader for investigation-quality bonuses.
         """
-        assert self._task is not None
+        if self._task is None:
+            raise RuntimeError("Environment not initialized. Call reset() first.")
         affected_investigated = self._investigated & set(self._task.affected_services)
         return {
             "services_investigated": sorted(self._investigated),
@@ -310,7 +311,8 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
         result_type: str,
         status: str,
     ) -> IncidentObservation:
-        assert self._task is not None
+        if self._task is None:
+            raise RuntimeError("Environment not initialized. Call reset() first.")
         return IncidentObservation(
             done=False,
             reward=round(reward, 4),
@@ -328,7 +330,8 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
         )
 
     def _terminal_observation(self, reward: float, result: str) -> IncidentObservation:
-        assert self._task is not None
+        if self._task is None:
+            raise RuntimeError("Environment not initialized. Call reset() first.")
         return IncidentObservation(
             done=True,
             reward=round(reward, 4),
