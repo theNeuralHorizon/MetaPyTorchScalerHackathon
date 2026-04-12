@@ -122,7 +122,7 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
 
         return IncidentObservation(
             done=False,
-            reward=0.0,
+            reward=0.01,  # Strict (0,1) — validator rejects 0.0
             task_id=task_id,
             task_description=self._task.description,
             result=alerts_text,
@@ -304,6 +304,11 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
             return 0.0
         return round(min(1.0, len(self._investigated) / total_services), 2)
 
+    @staticmethod
+    def _clamp_reward(reward: float) -> float:
+        """Clamp reward to strict (0, 1) — validator rejects 0.0 and 1.0."""
+        return round(min(0.99, max(0.01, reward)), 4)
+
     def _obs(
         self,
         reward: float,
@@ -315,7 +320,7 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
             raise RuntimeError("Environment not initialized. Call reset() first.")
         return IncidentObservation(
             done=False,
-            reward=round(reward, 4),
+            reward=self._clamp_reward(reward),
             task_id=self._task.task_id,
             task_description=self._task.description,
             result=result,
@@ -334,7 +339,7 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
             raise RuntimeError("Environment not initialized. Call reset() first.")
         return IncidentObservation(
             done=True,
-            reward=round(reward, 4),
+            reward=self._clamp_reward(reward),
             task_id=self._task.task_id,
             task_description=self._task.description,
             result=result,
