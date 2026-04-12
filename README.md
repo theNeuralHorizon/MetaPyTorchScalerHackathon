@@ -172,17 +172,17 @@ Note: `OPENAI_API_KEY` and `API_KEY` are also accepted as fallbacks for `HF_TOKE
 
 Tested via Groq with structured `[START]/[STEP]/[END]` logging (temperature=0.1):
 
-| Task | Difficulty | Kimi K2 (1T) | Llama 3.3 70B | Max Steps |
-|------|-----------|-------------|--------------|-----------|
-| `easy_db_timeout` | Easy | **1.00** (13 steps) | 1.00 (15 steps) | 20 |
-| `medium_config_drift` | Medium | **0.85** (18 steps) | 0.50 (25 steps) | 35 |
-| `hard_phantom_deploy` | Hard | **0.80** (10 steps) | 0.00 (11 steps) | 50 |
-| **Average** | | **0.88** | 0.50 | |
+| Task | Difficulty | Kimi K2 (1T) | Max Steps | Features Used |
+|------|-----------|-------------|-----------|---------------|
+| `easy_db_timeout` | Easy | **0.99** (16 steps) | 20 | restart_service (correct intervention) |
+| `medium_config_drift` | Medium | **0.70** (34 steps) | 35 | Structured log parsing, causal chain tracing |
+| `hard_phantom_deploy` | Hard | **0.76** (22 steps) | 50 | request_access + rollback_deploy (both correct) |
+| **Average** | | **0.82** | | |
 
-The scores demonstrate clear difficulty progression and model differentiation:
-- **Easy**: Both models solve it, straightforward log -> config -> diagnosis
-- **Medium**: Kimi K2 traces the full 4-hop causal chain (replica lag -> cache invalidation storm -> redis CPU -> auth slow -> 504s); Llama 3.3 finds the root cause but misses the cascade
-- **Hard**: Kimi K2 identifies the failed rollback on node-2, version mismatch, and proposes schema-aware health checks; Llama 3.3 diagnoses too quickly with only a surface-level symptom
+The scores demonstrate clear difficulty progression:
+- **Easy**: Agent finds port misconfiguration in structured logs, uses restart_service for bonus
+- **Medium**: Agent traces the 4-hop causal chain through structured key=value logs; navigates 3 red herrings
+- **Hard**: Agent uses request_access to unlock deployment-service, discovers rollback timeout, uses rollback_deploy for bonus. Correctly identifies node-3 CPU as scheduled job (not cause)
 
 Example structured output:
 ```
