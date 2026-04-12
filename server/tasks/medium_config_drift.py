@@ -495,7 +495,7 @@ def get_task() -> Task:
                 field="root_cause",
                 keywords=["replica", "replication lag", "replication slot", "stale", "wal", "postgres-replica"],
                 weight=0.325,
-                coverage_services=["postgres-replica", "postgres-primary"],
+                coverage_services=["postgres-replica"],
             ),
             RubricItem(
                 field="root_cause",
@@ -524,7 +524,7 @@ def get_task() -> Task:
             ),
             RubricItem(
                 field="remediation",
-                keywords=["replication", "replica", "slot", "resync", "fix replication", "restart replica", "recreate slot"],
+                keywords=["replication", "replica", "slot", "resync", "fix replication", "restart replica", "recreate slot", "rebuild replica", "reinitialize", "failover", "promote"],
                 weight=0.175,
                 coverage_services=["postgres-replica"],
             ),
@@ -570,6 +570,6 @@ def get_task() -> Task:
             "rate_exceeded",
             "stale_read",
         ],
-        locked_services=["postgres-primary"],  # Requires access request
+        locked_services=[],  # Medium: all services accessible (access control only on hard)
         correct_intervention={"restart": "postgres-replica"},
     )
