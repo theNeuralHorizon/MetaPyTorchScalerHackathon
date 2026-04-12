@@ -77,6 +77,16 @@ class CommandResult:
 # Public API
 # ---------------------------------------------------------------------------
 
+MAX_OUTPUT_LENGTH = 8192  # Cap output to prevent unbounded text in RL training
+
+
+def _truncate(text: str) -> str:
+    """Truncate output if it exceeds MAX_OUTPUT_LENGTH."""
+    if len(text) <= MAX_OUTPUT_LENGTH:
+        return text
+    return text[:MAX_OUTPUT_LENGTH] + f"\n... [truncated, {len(text)} chars total]"
+
+
 def execute(raw_command: str, task: Task) -> CommandResult:
     """
     Parse *raw_command* and return a :class:`CommandResult` with the lookup
@@ -96,7 +106,10 @@ def execute(raw_command: str, task: Task) -> CommandResult:
         )
 
     try:
-        return handler(args, task)
+        result = handler(args, task)
+        # Truncate output to prevent unbounded text
+        result.output = _truncate(result.output)
+        return result
     except Exception as exc:  # noqa: BLE001
         return CommandResult(output=f"Error executing {cmd}: {exc}", result_type="error")
 

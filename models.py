@@ -43,10 +43,15 @@ class IncidentObservation(Observation):
 
 class IncidentState(State):
     """
-    Minimal server-side state snapshot (returned by /state endpoint).
-    Heavy investigation data lives in the environment instance, not here.
+    Server-side state snapshot (returned by /state endpoint).
+    Includes investigation outcome metrics for RL training analysis.
     """
 
     task_id: str = ""
     current_score: float = 0.0
     root_cause_found: bool = False
+
+    # Investigation outcome metrics (updated per step)
+    services_investigated_count: int = 0
+    evidence_found_count: int = 0
+    red_herrings_visited_count: int = 0

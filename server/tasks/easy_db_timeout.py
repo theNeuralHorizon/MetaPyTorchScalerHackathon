@@ -146,9 +146,13 @@ def get_task() -> Task:
                 "[INFO]  2026-04-01T09:47:30Z  GET /products – 200 OK (18ms)",
             ],
             "redis-cache": [
-                "[INFO]  2026-04-01T09:00:00Z  Redis 7.0.11 started",
-                "[INFO]  2026-04-01T09:47:00Z  memory_used=214MB, hit_rate=94.2%",
-                "[INFO]  2026-04-01T09:47:00Z  No connection errors",
+                "[INFO]  2026-04-01T09:00:00Z redis-server: v7.0.11 started pid=1 port=6379",
+                "[INFO]  2026-04-01T09:30:00Z memory: used_mb=198 rss_mb=210 peak_mb=210 fragmentation_ratio=1.06",
+                "[WARN]  2026-04-01T09:46:00Z memory: used_mb=312 threshold_mb=300 policy=allkeys-lru trigger=threshold_exceeded",
+                "[WARN]  2026-04-01T09:46:30Z eviction: active_evictions=14 keys_expired=23 keys_evicted=8 reason=maxmemory",
+                "[WARN]  2026-04-01T09:47:00Z memory: used_mb=318 rss_mb=335 fragmentation_ratio=1.05 trend=increasing",
+                "[INFO]  2026-04-01T09:47:30Z connections: active=3 rejected=0 total_received=847",
+                "[INFO]  2026-04-01T09:48:00Z keyspace: db0_keys=42891 expires=12044 avg_ttl_ms=340200",
             ],
         },
         # ------------------------------------------------------------------
@@ -161,16 +165,21 @@ def get_task() -> Task:
                     "normal": "0.1%",
                     "trend": "spiked 14 minutes ago, stable at ~12%",
                     "breakdown": "all errors are 500s routed to user-service",
+                    "history_5m": ["0.1%", "0.1%", "2.1%", "8.4%", "12.3%"],
+                    "collected_at": "2026-04-01T09:48:00Z",
                 },
                 "latency_p99": {
                     "current": "5200ms",
                     "normal": "180ms",
                     "trend": "elevated since 09:47",
+                    "history_5m": ["180ms", "180ms", "1200ms", "3800ms", "5200ms"],
+                    "collected_at": "2026-04-01T09:48:00Z",
                 },
                 "requests_per_sec": {
                     "current": "340",
                     "normal": "350",
                     "note": "product-service requests serving normally",
+                    "collected_at": "2026-04-01T09:48:00Z",
                 },
             },
             "user-service": {
@@ -203,9 +212,17 @@ def get_task() -> Task:
                 "replication_lag": {"current": "0ms", "normal": "0ms"},
             },
             "redis-cache": {
-                "hit_rate": {"current": "94.2%", "normal": "95%"},
-                "memory_used_mb": {"current": "214", "normal": "200"},
+                "hit_rate": {"current": "94.2%", "normal": "95%", "history_5m": ["95.1%", "94.8%", "94.5%", "94.3%", "94.2%"]},
+                "memory_used_mb": {
+                    "current": "318",
+                    "normal": "200",
+                    "trend": "increasing since 09:30",
+                    "history_5m": ["198", "245", "289", "312", "318"],
+                    "collected_at": "2026-04-01T09:48:00Z",
+                    "note": "above threshold (300MB), evictions active",
+                },
                 "connected_clients": {"current": "3", "normal": "15", "note": "user-service not connected"},
+                "evictions_per_sec": {"current": "8", "normal": "0", "trend": "started 09:46"},
             },
         },
         # ------------------------------------------------------------------
@@ -253,6 +270,15 @@ def get_task() -> Task:
                     "pool_size": 8,
                 },
                 "last_changed": "2026-03-20T09:00:00Z",
+            },
+            "redis-cache": {
+                "port": 6379,
+                "maxmemory": "512mb",
+                "maxmemory_policy": "allkeys-lru",
+                "save": "900 1 300 10",
+                "bind": "0.0.0.0",
+                "last_changed": "2026-03-25T16:00:00Z",
+                "note": "Memory threshold set to 300MB for alerting, not a hard limit",
             },
         },
         # ------------------------------------------------------------------
@@ -346,7 +372,7 @@ def get_task() -> Task:
             ),
         ],
         affected_services=["user-service", "api-gateway"],
-        red_herrings=[],
+        red_herrings=["redis-cache"],
         symptom_keywords=[
             "connection refused",
             "5433",
