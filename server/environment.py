@@ -13,6 +13,7 @@ from typing import Any
 from openenv.core import Environment
 
 from ..models import IncidentAction, IncidentObservation, IncidentState
+from .dynamics import apply_seed_variation
 from .graders import grade_diagnosis
 from .simulator import execute as run_command
 from .tasks.base import Task
@@ -86,6 +87,11 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
     ) -> IncidentObservation:
         task_id = kwargs.get("task_id", TASK_IDS[0])
         self._task = _load_task(task_id)
+
+        # Apply seed-based variation for data diversity
+        if seed is not None:
+            self._task = apply_seed_variation(self._task, seed)
+
         self._investigated = set()
         self._evidence_found = set()
         self._red_herrings_visited = set()

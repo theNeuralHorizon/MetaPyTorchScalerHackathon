@@ -193,3 +193,29 @@ class TestInterventions:
         ))
         assert "Actual Root Cause" in obs.result
         assert "Affected Services" in obs.result
+
+
+class TestSeedVariation:
+    """Seed-based data variation for preventing memorization."""
+
+    def test_same_seed_same_data(self):
+        env1 = IncidentEnvironment()
+        env2 = IncidentEnvironment()
+        obs1 = env1.reset(seed=42, task_id="easy_db_timeout")
+        obs2 = env2.reset(seed=42, task_id="easy_db_timeout")
+        assert obs1.result == obs2.result, "Same seed should produce same data"
+
+    def test_different_seed_different_data(self):
+        env1 = IncidentEnvironment()
+        env2 = IncidentEnvironment()
+        env1.reset(seed=42, task_id="easy_db_timeout")
+        env2.reset(seed=99, task_id="easy_db_timeout")
+        r1 = env1.step(IncidentAction(command='get_metrics("api-gateway", "error_rate")'))
+        r2 = env2.step(IncidentAction(command='get_metrics("api-gateway", "error_rate")'))
+        assert r1.result != r2.result, "Different seeds should produce different metrics"
+
+    def test_no_seed_uses_original_data(self):
+        env = IncidentEnvironment()
+        env.reset(task_id="easy_db_timeout")
+        r = env.step(IncidentAction(command='get_metrics("api-gateway", "error_rate")'))
+        assert "12.3%" in r.result, "No seed should use original unperturbed data"

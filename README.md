@@ -22,22 +22,47 @@ Every tech company spends significant engineering effort on incident response. A
 
 - **Fills a real gap** - No existing OpenEnv environment covers SRE/DevOps
 - **Tests multi-hop reasoning** - Agents must trace causal chains across distributed systems
-- **Distinguishes correlation from causation** - Red herrings test whether agents can separate symptoms from root causes
+- **Distinguishes correlation from causation** - Red herrings at every difficulty level test whether agents can separate symptoms from root causes
 - **Dense reward signal** - Partial credit for investigation progress, not just final diagnosis
+- **Intervention actions** - Agents can restart services, rollback deployments, and scale infrastructure
+- **Partial observability** - Some services require access requests before investigation
+- **Seed-based variation** - Same task, different data presentation per episode (deterministic with seed)
+- **Correct answer feedback** - After diagnosis, the actual root cause is revealed for learning
 
 ## Action Space
 
-The agent issues text commands to investigate the incident:
+The agent has 12 commands across investigation, intervention, and access control:
+
+### Investigation Commands
 
 | Command | Description | Example |
 |---------|-------------|---------|
-| `search_logs(service, query)` | Search logs for a service | `search_logs("api-gateway", "error 500")` |
-| `get_metrics(service, metric)` | Get metric data | `get_metrics("auth-service", "latency_p99")` |
+| `search_logs(service, query)` | Search structured logs | `search_logs("api-gateway", "error 500")` |
+| `get_metrics(service, metric)` | Get metric data with history | `get_metrics("auth-service", "latency_p99")` |
 | `check_config(service)` | View service configuration | `check_config("database")` |
 | `trace_request(request_id)` | Trace request across services | `trace_request("req-abc123")` |
 | `list_services()` | List all services | `list_services()` |
 | `get_alerts()` | View active alerts | `get_alerts()` |
 | `check_dependencies(service)` | View dependency graph | `check_dependencies("api-gateway")` |
+
+### Intervention Commands
+
+| Command | Description | Example |
+|---------|-------------|---------|
+| `restart_service(service)` | Restart a misbehaving service | `restart_service("user-service")` |
+| `rollback_deploy(service)` | Rollback a recent deployment | `rollback_deploy("node-2")` |
+| `scale_service(service, replicas)` | Scale up a service | `scale_service("api-gateway", "3")` |
+
+### Access Control
+
+| Command | Description | Example |
+|---------|-------------|---------|
+| `request_access(service)` | Request elevated access to a locked service | `request_access("deployment-service")` |
+
+### Diagnosis
+
+| Command | Description | Example |
+|---------|-------------|---------|
 | `diagnose(root_cause, affected, severity, remediation)` | Submit final diagnosis | `diagnose("db port wrong", "api,db", "high", "fix port")` |
 
 ## Observation Space
@@ -166,7 +191,7 @@ Example structured output:
 [STEP] step=2 action=list_services() reward=0.00 done=false error=null
 ...
 [STEP] step=13 action=diagnose("user-service config port 5433...") reward=1.00 done=true error=null
-[END] success=true steps=13 score=1.00 rewards=0.00,0.00,0.02,0.07,...,1.00
+[END] success=true steps=13 rewards=0.00,0.00,0.02,0.07,...,1.00
 ```
 
 ## Architecture
@@ -195,11 +220,14 @@ incident_env/
 
 ## Design Decisions
 
-1. **All data is static Python dicts** - No databases, no external services, no randomness. Fully deterministic and reproducible.
-2. **Fuzzy keyword matching for grading** - Different phrasings of the same root cause both score.
-3. **Red herring system** - Deliberately includes misleading signals to test causal reasoning.
-4. **Pure Python, no heavy deps** - No pandas/numpy. Runs on vcpu=2, 8GB memory.
-5. **Dense reward shaping** - Per-step rewards for investigation progress, not just diagnosis.
+1. **Static data with seed-based variation** - Base data is pre-generated Python dicts. Seed parameter applies deterministic perturbations (±5% metric noise, log shuffling) to prevent memorization while maintaining reproducibility.
+2. **Multi-factor grading** - Keyword rubric + investigation coverage gate + false-positive penalty + intervention bonus + investigation efficiency bonus. Agents must both investigate AND explain correctly.
+3. **Red herring system at all difficulty levels** - Easy (1), Medium (3), Hard (3) red herrings test correlation vs causation discrimination.
+4. **Intervention actions** - Agents can restart/rollback/scale services. Correct interventions earn bonus points, showing the environment tests remediation ability, not just diagnosis.
+5. **Partial observability** - Some services require `request_access()` before investigation, simulating real-world access controls and team boundaries.
+6. **Decoupled outcome computation** - Investigation outcome (services_investigated, evidence_found, red_herrings_visited) is computed independently of diagnosis text, inspired by carla_env's scenario/rubric separation.
+7. **Correct answer feedback** - After diagnosis, the actual root cause is revealed to enable agent learning (inspired by reasoning_gym's correct_answer pattern).
+8. **Pure Python, no heavy deps** - No pandas/numpy. Runs on vcpu=2, 8GB memory. 62 pytest tests.
 
 ## License
 
