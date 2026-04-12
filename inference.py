@@ -141,6 +141,9 @@ def log_step(step: int, action: str, reward: float, done: bool, error: Optional[
 
 
 def log_end(success: bool, steps: int, rewards: List[float]) -> None:
+    # Ensure rewards list is never empty — validator needs at least one value
+    if not rewards:
+        rewards = [0.01]
     # Clamp all rewards to strict (0, 1) — validator rejects 0.0 and 1.0
     clamped = [min(0.99, max(0.01, r)) for r in rewards]
     rewards_str = ",".join(f"{r:.2f}" for r in clamped)
@@ -184,7 +187,7 @@ async def _run_docker_task(task_id: str) -> float:
 
     rewards: List[float] = []
     steps_taken = 0
-    score = 0.0
+    score = 0.01  # Never 0.0 — validator requires strict (0, 1)
     success = False
 
     log_start(task=task_id, env=BENCHMARK, model=MODEL_NAME)
@@ -269,7 +272,7 @@ def _run_local_task(task_id: str) -> float:
 
     rewards: List[float] = []
     steps_taken = 0
-    score = 0.0
+    score = 0.01  # Never 0.0 — validator requires strict (0, 1)
     success = False
 
     log_start(task=task_id, env=BENCHMARK, model=MODEL_NAME)
@@ -349,8 +352,8 @@ def main() -> None:
                 score = _run_local_task(task_id)
         except Exception as exc:
             print(f"[DEBUG] Task {task_id} failed: {exc}", flush=True)
-            score = 0.0
-            log_end(success=False, steps=0, rewards=[])
+            score = 0.01
+            log_end(success=False, steps=0, rewards=[0.01])
         scores[task_id] = score
 
     # Summary
