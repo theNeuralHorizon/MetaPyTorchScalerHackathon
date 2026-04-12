@@ -303,8 +303,16 @@ def get_task() -> Task:
         # ------------------------------------------------------------------
         metrics={
             "load-balancer": {
-                "error_rate_504": {"current": "6.1%", "normal": "0.05%", "trend": "spiked 38 min ago, steady"},
-                "latency_p99": {"current": "4200ms", "normal": "250ms"},
+                "error_rate_504": {
+                    "current": "6.1%", "normal": "0.05%", "trend": "spiked 38 min ago, steady",
+                    "history_5m": ["0.05%", "0.8%", "3.2%", "5.8%", "6.1%"],
+                    "collected_at": "2026-04-01T14:38:00Z",
+                },
+                "latency_p99": {
+                    "current": "4200ms", "normal": "250ms",
+                    "history_5m": ["250ms", "1100ms", "2800ms", "3900ms", "4200ms"],
+                    "collected_at": "2026-04-01T14:38:00Z",
+                },
                 "requests_per_sec": {"current": "1,200", "normal": "1,100"},
             },
             "api-gateway-1": {
@@ -321,9 +329,17 @@ def get_task() -> Task:
                 "redis_latency_ms": {"current": "2600", "normal": "2"},
             },
             "redis-cluster": {
-                "cpu_percent": {"current": "92%", "normal": "15%", "trend": "spiked at 14:18, sustained"},
+                "cpu_percent": {
+                    "current": "92%", "normal": "15%", "trend": "spiked at 14:18, sustained",
+                    "history_5m": ["15%", "45%", "78%", "89%", "92%"],
+                    "collected_at": "2026-04-01T14:38:00Z",
+                },
                 "commands_per_sec": {"current": "45,000", "normal": "8,000"},
-                "cache_invalidations_per_sec": {"current": "2,400", "normal": "80"},
+                "cache_invalidations_per_sec": {
+                    "current": "2,400", "normal": "80",
+                    "history_5m": ["80", "340", "1200", "2100", "2400"],
+                    "collected_at": "2026-04-01T14:38:00Z",
+                },
                 "memory_used_percent": {"current": "78%", "normal": "42%"},
                 "slowlog_entries_last_5min": {"current": "342", "normal": "2"},
             },
@@ -333,7 +349,11 @@ def get_task() -> Task:
                 "response_time_p99": {"current": "890ms", "normal": "120ms"},
             },
             "postgres-replica": {
-                "replication_lag_seconds": {"current": "2,140", "normal": "0.5", "trend": "growing since 14:10"},
+                "replication_lag_seconds": {
+                    "current": "2,140", "normal": "0.5", "trend": "growing since 14:10",
+                    "history_5m": ["120", "890", "1,450", "1,892", "2,140"],
+                    "collected_at": "2026-04-01T14:38:00Z",
+                },
                 "bytes_behind": {"current": "245MB", "normal": "< 1MB"},
                 "slot_status": {"current": "inactive", "normal": "active"},
             },
