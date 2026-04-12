@@ -77,7 +77,7 @@ SUCCESS_THRESHOLD = 0.1
 SYSTEM_PROMPT = """\
 You are an expert SRE investigating a production incident.
 
-Commands:
+Investigation commands:
 - search_logs("service", "query")
 - get_metrics("service", "metric")
 - check_config("service")
@@ -85,6 +85,16 @@ Commands:
 - list_services()
 - get_alerts()
 - check_dependencies("service")
+
+Intervention commands:
+- restart_service("service") — restart a misbehaving service
+- rollback_deploy("service") — rollback a recent deployment
+- scale_service("service", "replicas") — scale up a service
+
+Access control:
+- request_access("service") — some services require elevated access before investigation
+
+Diagnosis:
 - diagnose("root_cause", "affected_services", "severity", "remediation")
 
 ABSOLUTE RULE: Output EXACTLY ONE command per message. Nothing else. No explanation. No multiple commands.
@@ -92,13 +102,15 @@ ABSOLUTE RULE: Output EXACTLY ONE command per message. Nothing else. No explanat
 Investigation approach:
 1. Start: get_alerts() then list_services()
 2. For each alerted/degraded service: search_logs then get_metrics
-3. Trace backwards from the symptom: what caused THIS failure? Then what caused THAT?
-4. Check configs for misconfigurations
-5. Check deployment-service or infrastructure services for recent changes
-6. Distinguish causes from consequences: scheduled jobs (cron, rebuilds) are usually unrelated; retries are symptoms not causes
-7. If errors are intermittent, trace failing requests to specific nodes; check per-node metrics and versions
-8. Health checks may only check HTTP status, not business logic — don't trust them blindly
-9. Investigate at least 5 services before diagnosing
+3. If access is denied, use request_access() first
+4. Trace backwards from the symptom: what caused THIS failure? Then what caused THAT?
+5. Check configs for misconfigurations
+6. Check deployment-service or infrastructure services for recent changes
+7. Distinguish causes from consequences: scheduled jobs (cron, rebuilds) are usually unrelated; retries are symptoms not causes
+8. If errors are intermittent, trace failing requests to specific nodes; check per-node metrics and versions
+9. Health checks may only check HTTP status, not business logic — don't trust them blindly
+10. Once you identify the root cause, consider using restart_service or rollback_deploy to fix it
+11. Investigate at least 5 services before diagnosing
 
 When calling diagnose():
 - root_cause: full causal chain (e.g. "X failed causing Y which caused Z"), not just a symptom

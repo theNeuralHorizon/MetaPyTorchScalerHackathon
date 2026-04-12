@@ -96,6 +96,44 @@ class TestCommandExecution:
         assert result.result_type == "error"
 
 
+class TestInterventionCommands:
+    """New intervention and access commands."""
+
+    def test_restart_service(self, task):
+        result = execute('restart_service("user-service")', task)
+        assert result.result_type == "intervention"
+        assert "Restarting" in result.output
+
+    def test_rollback_deploy(self, task):
+        result = execute('rollback_deploy("api-gateway")', task)
+        assert result.result_type == "intervention"
+
+    def test_scale_service(self, task):
+        result = execute('scale_service("api-gateway", "3")', task)
+        assert result.result_type == "intervention"
+        assert "Scaling" in result.output
+
+    def test_request_access(self, task):
+        result = execute('request_access("user-service")', task)
+        assert result.result_type == "access"
+
+    def test_intervention_unknown_service(self, task):
+        result = execute('restart_service("nonexistent")', task)
+        assert result.result_type == "error"
+
+
+class TestOutputTruncation:
+    """Output should be truncated at MAX_OUTPUT_LENGTH."""
+
+    def test_short_output_not_truncated(self, task):
+        result = execute('list_services()', task)
+        assert "truncated" not in result.output
+
+    def test_truncation_constant_exists(self):
+        from incident_env.server.simulator import MAX_OUTPUT_LENGTH
+        assert MAX_OUTPUT_LENGTH == 8192
+
+
 class TestKeyEvidence:
     """Key evidence detection should flag smoking-gun outputs."""
 

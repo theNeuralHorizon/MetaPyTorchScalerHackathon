@@ -82,5 +82,19 @@ def grade_diagnosis(
     if efficiency <= 0.5:
         score += 0.01  # Bonus for efficient investigation (used ≤50% of steps)
 
+    # --- Intervention bonus ---
+    interventions = outcome.get("interventions_attempted", [])
+    correct = task.correct_intervention
+    for intervention in interventions:
+        parts = intervention.split(":")
+        if len(parts) == 2:
+            action, svc = parts
+            if (
+                (action == "restart_service" and svc == correct.get("restart"))
+                or (action == "rollback_deploy" and svc == correct.get("rollback"))
+            ):
+                score += 0.03  # Bonus for correct intervention
+                break  # Only one bonus
+
     # Clamp to strict (0, 1)
     return round(min(0.99, max(0.01, score)), 4)

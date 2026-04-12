@@ -389,4 +389,6 @@ def get_task() -> Task:
             "database.port",
             "INFRA-4421",
         ],
+        locked_services=[],  # Easy: all services accessible
+        correct_intervention={"restart": "user-service"},
     )

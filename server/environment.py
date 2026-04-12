@@ -37,6 +37,10 @@ AVAILABLE_COMMANDS: list[str] = [
     'list_services()',
     'get_alerts()',
     'check_dependencies("service")',
+    'restart_service("service")',
+    'rollback_deploy("service")',
+    'scale_service("service", "replicas")',
+    'request_access("service")',
     'diagnose("root_cause", "affected_services", "severity", "remediation")',
 ]
 
@@ -63,6 +67,8 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
         self._investigated: set[str] = set()
         self._evidence_found: set[str] = set()
         self._red_herrings_visited: set[str] = set()
+        self._unlocked_services: set[str] = set()
+        self._interventions: list[str] = []
         self._cumulative_reward: float = 0.0
         self._last_command: str = ""
         self._done: bool = False
@@ -83,6 +89,8 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
         self._investigated = set()
         self._evidence_found = set()
         self._red_herrings_visited = set()
+        self._unlocked_services = set()
+        self._interventions = []
         self._cumulative_reward = 0.0
         self._last_command = ""
         self._done = False
@@ -140,8 +148,47 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
             step_reward -= 0.02
         self._last_command = raw
 
+        # --- Access control check (partial observability) ---
+        # If a command targets a locked service, deny unless unlocked
+        import re
+        access_match = re.match(r'request_access\(["\']([^"\']+)["\']\)', raw)
+        if access_match:
+            service = access_match.group(1)
+            if service in self._task.locked_services:
+                self._unlocked_services.add(service)
+
+        # Check if command targets a locked service
+        service_match = re.match(r'\w+\(["\']([^"\']+)["\']', raw)
+        cmd_name = raw.split("(")[0] if "(" in raw else ""
+        if (
+            service_match
+            and cmd_name in ("search_logs", "get_metrics", "check_config")
+            and service_match.group(1) in self._task.locked_services
+            and service_match.group(1) not in self._unlocked_services
+        ):
+            return self._obs(
+                -0.01,
+                f"Access denied for '{service_match.group(1)}'. "
+                f"Run request_access(\"{service_match.group(1)}\") first to get elevated access.",
+                "error",
+                "error: access denied",
+            )
+
         # Execute the command via the simulator
         result = run_command(raw, self._task)
+
+        # --- Track interventions ---
+        if result.result_type == "intervention":
+            intervention_key = f"{cmd_name}:{result.service_touched or 'unknown'}"
+            self._interventions.append(intervention_key)
+            # Small reward for correct intervention
+            correct = self._task.correct_intervention
+            if (
+                (cmd_name == "restart_service" and result.service_touched == correct.get("restart"))
+                or (cmd_name == "rollback_deploy" and result.service_touched == correct.get("rollback"))
+            ):
+                step_reward += 0.03
+            return self._obs(step_reward, result.output, result.result_type, "success")
 
         # --- Diagnosis path ---
         if result.is_diagnosis:
@@ -228,6 +275,7 @@ class IncidentEnvironment(Environment[IncidentAction, IncidentObservation, Incid
             "services_investigated": sorted(self._investigated),
             "evidence_found": list(self._evidence_found),
             "red_herrings_visited": list(self._red_herrings_visited),
+            "interventions_attempted": list(self._interventions),
             "investigation_efficiency": round(
                 self._state.step_count / self._task.max_steps, 3
             ),

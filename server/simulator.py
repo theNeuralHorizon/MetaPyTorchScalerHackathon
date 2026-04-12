@@ -312,6 +312,93 @@ def _diagnose(args: list[str], task: Task) -> CommandResult:
 
 
 # ---------------------------------------------------------------------------
+# Intervention commands (Phase 2 — agents can take corrective actions)
+# ---------------------------------------------------------------------------
+
+def _restart_service(args: list[str], task: Task) -> CommandResult:
+    """Restart a service. Awards bonus if the correct service is restarted."""
+    if len(args) < 1:
+        return CommandResult(output='Usage: restart_service("service")', result_type="error")
+    service = args[0]
+
+    known = [s["name"] for s in task.services]
+    if service not in known:
+        return CommandResult(output=f"Service '{service}' not found. Available: {', '.join(known)}", result_type="error")
+
+    correct = task.correct_intervention.get("restart", "")
+    if service == correct:
+        text = f"=== Restarting {service} ===\nService restart initiated. Status: restarting...\nPrevious errors should clear within 30 seconds.\nRestart was the CORRECT intervention for this incident."
+    else:
+        text = f"=== Restarting {service} ===\nService restart initiated. Status: restarting...\nNote: {service} was healthy before restart — this may not address the root cause."
+
+    return CommandResult(output=text, result_type="intervention", service_touched=service)
+
+
+def _rollback_deploy(args: list[str], task: Task) -> CommandResult:
+    """Rollback a service deployment. Awards bonus for correct rollback."""
+    if len(args) < 1:
+        return CommandResult(output='Usage: rollback_deploy("service")', result_type="error")
+    service = args[0]
+
+    known = [s["name"] for s in task.services]
+    if service not in known:
+        return CommandResult(output=f"Service '{service}' not found. Available: {', '.join(known)}", result_type="error")
+
+    correct = task.correct_intervention.get("rollback", "")
+    if service == correct:
+        text = f"=== Rolling back {service} ===\nRollback initiated: reverting to previous stable version.\nDeploy state: rolling_back → complete.\nRollback was the CORRECT intervention for this incident."
+    else:
+        svc_info = next((s for s in task.services if s["name"] == service), {})
+        version = svc_info.get("version", "unknown")
+        text = f"=== Rolling back {service} ===\nNo pending rollback for {service} (current version: v{version} is the latest stable).\nRollback had no effect."
+
+    return CommandResult(output=text, result_type="intervention", service_touched=service)
+
+
+def _scale_service(args: list[str], task: Task) -> CommandResult:
+    """Scale a service. Doesn't fix root cause but may reduce symptoms."""
+    if len(args) < 1:
+        return CommandResult(output='Usage: scale_service("service", "replicas")', result_type="error")
+    service = args[0]
+    replicas = args[1] if len(args) > 1 else "3"
+
+    known = [s["name"] for s in task.services]
+    if service not in known:
+        return CommandResult(output=f"Service '{service}' not found. Available: {', '.join(known)}", result_type="error")
+
+    text = (
+        f"=== Scaling {service} ===\n"
+        f"Replicas: 1 → {replicas}\n"
+        f"Status: scaling in progress...\n"
+        f"Note: Scaling may reduce symptoms but does not address the root cause.\n"
+        f"If the root cause is a configuration or deployment issue, scaling will not help."
+    )
+    return CommandResult(output=text, result_type="intervention", service_touched=service)
+
+
+def _request_access(args: list[str], task: Task) -> CommandResult:
+    """Request elevated access to a locked service."""
+    if len(args) < 1:
+        return CommandResult(output='Usage: request_access("service")', result_type="error")
+    service = args[0]
+
+    known = [s["name"] for s in task.services]
+    if service not in known:
+        return CommandResult(output=f"Service '{service}' not found. Available: {', '.join(known)}", result_type="error")
+
+    if service in task.locked_services:
+        text = (
+            f"=== Access Granted ===\n"
+            f"Elevated access to {service} approved (incident response override).\n"
+            f"You can now investigate {service} using search_logs, get_metrics, and check_config."
+        )
+    else:
+        text = f"=== Access ===\n{service} is already accessible. No additional permissions needed."
+
+    return CommandResult(output=text, result_type="access", service_touched=service)
+
+
+# ---------------------------------------------------------------------------
 # Handler registry
 # ---------------------------------------------------------------------------
 
@@ -324,4 +411,9 @@ _HANDLERS: dict[str, Any] = {
     "get_alerts": _get_alerts,
     "check_dependencies": _check_dependencies,
     "diagnose": _diagnose,
+    # Intervention commands (Phase 2)
+    "restart_service": _restart_service,
+    "rollback_deploy": _rollback_deploy,
+    "scale_service": _scale_service,
+    "request_access": _request_access,
 }

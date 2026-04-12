@@ -65,3 +65,10 @@ class Task:
     red_herrings: list[str] = field(default_factory=list)
     symptom_keywords: list[str] = field(default_factory=list)
     key_evidence_keywords: list[str] = field(default_factory=list)
+
+    # Partial observability: services requiring access request before investigation
+    locked_services: list[str] = field(default_factory=list)
+
+    # Correct intervention: which service to restart/rollback for bonus points
+    correct_intervention: dict[str, str] = field(default_factory=dict)
+    # e.g. {"restart": "user-service"} or {"rollback": "node-2"}

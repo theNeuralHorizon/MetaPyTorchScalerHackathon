@@ -550,4 +550,6 @@ def get_task() -> Task:
             "rate_exceeded",
             "stale_read",
         ],
+        locked_services=["postgres-primary"],  # Requires access request
+        correct_intervention={"restart": "postgres-replica"},
     )

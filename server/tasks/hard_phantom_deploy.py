@@ -488,4 +488,6 @@ def get_task() -> Task:
             "schema v45",
             "version mismatch",
         ],
+        locked_services=["deployment-service"],  # Requires access request
+        correct_intervention={"rollback": "node-2"},
     )
