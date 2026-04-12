@@ -147,8 +147,10 @@ def log_end(success: bool, steps: int, rewards: List[float]) -> None:
     # Clamp all rewards to strict (0, 1) — validator rejects 0.0 and 1.0
     clamped = [min(0.99, max(0.01, r)) for r in rewards]
     rewards_str = ",".join(f"{r:.2f}" for r in clamped)
+    # Compute score as last reward (diagnosis score or timeout)
+    score = clamped[-1]
     print(
-        f"[END] success={str(success).lower()} steps={steps} rewards={rewards_str}",
+        f"[END] success={str(success).lower()} steps={steps} score={score:.2f} rewards={rewards_str}",
         flush=True,
     )
 
