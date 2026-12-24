@@ -23,5 +23,9 @@ test = ["pytest>=7.0"]
 [project.scripts]
 server = "incident_env.server.app:main"
 
-[tool.setuptools.packages.find]
-include = ["incident_env*"]
+# The repository root is the incident_env package itself.
+[tool.setuptools]
+packages = ["incident_env", "incident_env.server", "incident_env.server.tasks"]
+
+[tool.setuptools.package-dir]
+incident_env = "."
